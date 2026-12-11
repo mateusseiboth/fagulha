@@ -164,16 +164,16 @@ const ChatItem = ({ provider, chat }: { provider: ExternalProvider; chat: Sideca
 const VirtualChats = ({
   provider,
   chats,
-  scrollRef,
+  scrollElement,
 }: {
   provider: ExternalProvider;
   chats: SidecarChat[];
-  scrollRef: React.RefObject<HTMLDivElement | null>;
+  scrollElement: HTMLDivElement | null;
 }) => {
   // oxlint-disable-next-line react/incompatible-library -- sem React Compiler; ver MessageList
   const virtualizer = useVirtualizer({
     count: chats.length,
-    getScrollElement: () => scrollRef.current,
+    getScrollElement: () => scrollElement,
     estimateSize: () => 66,
     getItemKey: (i) => chats[i]?.id ?? i,
     overscan: 6,
@@ -198,7 +198,9 @@ const VirtualChats = ({
 };
 
 const ChatList = ({ provider }: { provider: ExternalProvider }) => {
-  const listRef = useRef<HTMLDivElement>(null);
+  // Estado, não ref: a lista virtual é desenhada antes do ref existir e ficava vazia até algo
+  // mudar (ir nas arquivadas e voltar). Com estado, desenha de novo quando a área aparece.
+  const [listElement, setListElement] = useState<HTMLDivElement | null>(null);
   const order = useProviderStore((s) => s.data[provider].chatOrder);
   const chats = useProviderStore((s) => s.data[provider].chats);
   const account = useProviderStore((s) => s.data[provider].status.account);
@@ -233,7 +235,7 @@ const ChatList = ({ provider }: { provider: ExternalProvider }) => {
           className="selectable h-9 w-full rounded-xl bg-ink-800 px-3 text-sm placeholder:text-ink-500 outline-none focus:ring-2 focus:ring-brand-500/30"
         />
       </div>
-      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+      <div ref={setListElement} className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         {archived.length > 0 ? (
           <button
             onClick={() => setShowArchived((v) => !v)}
@@ -251,7 +253,7 @@ const ChatList = ({ provider }: { provider: ExternalProvider }) => {
             As conversas aparecem aqui conforme chegam.
           </p>
         ) : null}
-        <VirtualChats provider={provider} chats={visible} scrollRef={listRef} />
+        <VirtualChats provider={provider} chats={visible} scrollElement={listElement} />
       </div>
     </aside>
   );
