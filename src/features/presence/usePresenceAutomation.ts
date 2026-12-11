@@ -7,6 +7,7 @@ import { resolvePresence, type ResolvedPresence } from "@core/presence/presenceP
 import { platform } from "@lib/platform";
 import { useAccountStore } from "@stores/useAccountStore";
 import { usePresenceStore } from "@stores/usePresenceStore";
+import { useSettingsStore } from "@stores/useSettingsStore";
 import { getSession } from "@features/xmpp/xmppRuntime";
 
 const POLL_MS = 10_000;
@@ -19,7 +20,12 @@ export const publishCurrentPresence = async () => {
   if (!session || useAccountStore.getState().status !== "online") return;
   const store = usePresenceStore.getState();
   const idleSeconds = (await platform.getIdleSeconds()) ?? 0;
-  const next = resolvePresence({ manual: store.manual, idleSeconds, now: Date.now() });
+  const next = resolvePresence({
+    manual: store.manual,
+    idleSeconds,
+    now: Date.now(),
+    awayAfterSeconds: useSettingsStore.getState().awayAfterSeconds,
+  });
   if (isSamePresence(store.published, next)) return;
   store.setPublished(next);
   await session.publishPresence(next);
@@ -28,11 +34,13 @@ export const publishCurrentPresence = async () => {
 export const usePresenceAutomation = () => {
   const status = useAccountStore((s) => s.status);
   const manual = usePresenceStore((s) => s.manual);
+  // Mudar o tempo nas configurações vale na hora, sem esperar a próxima consulta.
+  const awayAfterSeconds = useSettingsStore((s) => s.awayAfterSeconds);
 
   useEffect(() => {
     if (status !== "online") return;
     void publishCurrentPresence();
     const timer = window.setInterval(() => void publishCurrentPresence(), POLL_MS);
     return () => window.clearInterval(timer);
-  }, [status, manual]);
+  }, [status, manual, awayAfterSeconds]);
 };

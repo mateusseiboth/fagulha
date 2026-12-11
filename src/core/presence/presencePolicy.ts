@@ -5,6 +5,17 @@
  */
 export const AUTO_AWAY_AFTER_SECONDS = 120;
 
+/** Escolhas da tela de configurações. `0` desliga o ausente automático. */
+export const AUTO_AWAY_OPTIONS = [
+  { seconds: 60, label: "1 minuto" },
+  { seconds: 120, label: "2 minutos" },
+  { seconds: 300, label: "5 minutos" },
+  { seconds: 600, label: "10 minutos" },
+  { seconds: 900, label: "15 minutos" },
+  { seconds: 1800, label: "30 minutos" },
+  { seconds: 0, label: "Nunca" },
+] as const;
+
 export type PresenceShow = "online" | "chat" | "away" | "xa" | "dnd";
 
 export interface ManualPresence {
@@ -27,12 +38,15 @@ export const resolvePresence = ({
   manual,
   idleSeconds,
   now,
+  awayAfterSeconds = AUTO_AWAY_AFTER_SECONDS,
 }: {
   manual: ManualPresence;
   idleSeconds: number;
   now: number;
+  /** Configurável; `0` nunca marca ausente sozinho. */
+  awayAfterSeconds?: number;
 }): ResolvedPresence => {
-  const isIdle = idleSeconds >= AUTO_AWAY_AFTER_SECONDS;
+  const isIdle = awayAfterSeconds > 0 && idleSeconds >= awayAfterSeconds;
   if (!isIdle || !AUTO_AWAY_SHOWS.has(manual.show))
     return { show: manual.show, ...withStatus(manual.status), auto: false };
 

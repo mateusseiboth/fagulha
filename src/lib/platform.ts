@@ -7,6 +7,7 @@ import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { acceptsDrop, DROP_ZONE_ATTRIBUTE } from "@core/transfer/dropZone";
 import { fileNameOf, mimeByName } from "@core/transfer/mimeByName";
 import { save } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -33,6 +34,15 @@ const readDroppedFile = async (path: string): Promise<PickedFile | undefined> =>
   if (!bytes) return undefined;
   const name = fileNameOf(path);
   return { file: new File([bytes], name, { type: mimeByName(name) }), path };
+};
+
+/** O evento nativo dá a posição em pixels físicos; a página trabalha em pixels CSS. */
+const zoneAt = ({ x, y }: { x: number; y: number }) => {
+  const ratio = window.devicePixelRatio || 1;
+  const element = document.elementFromPoint(x / ratio, y / ratio);
+  return (
+    element?.closest(`[${DROP_ZONE_ATTRIBUTE}]`)?.getAttribute(DROP_ZONE_ATTRIBUTE) ?? undefined
+  );
 };
 
 export interface Platform {
@@ -68,7 +78,9 @@ export interface Platform {
    * Arquivo arrastado do sistema para a janela. No app instalado o HTML NÃO recebe o arquivo
    * (o WebKitGTK não entrega): vem pelo evento nativo, só com o caminho. Devolve o "desligar".
    */
+  /** `zone`: só recebe o que cair sobre um elemento com `data-drop-zone` igual (sem zona: o resto). */
   onFileDrop(handlers: {
+    zone?: string;
     onHover(active: boolean): void;
     onDrop(files: PickedFile[]): void;
   }): () => void;
@@ -119,12 +131,16 @@ const createTauriPlatform = (): Platform => ({
   openWith: (path) => invoke("open_with", { path }),
   onFileDrop: (handlers) => {
     const stop = getCurrentWebview().onDragDropEvent(({ payload }) => {
+      const mine = () =>
+        "position" in payload && acceptsDrop(handlers.zone, zoneAt(payload.position));
       const DRAG: Record<string, () => void> = {
-        enter: () => handlers.onHover(true),
-        over: () => handlers.onHover(true),
+        enter: () => handlers.onHover(mine()),
+        over: () => handlers.onHover(mine()),
         leave: () => handlers.onHover(false),
         drop: () => {
           handlers.onHover(false);
+          // Cada arquivo solto só pode ser lido uma vez: quem não é o destino nem lê.
+          if (!mine()) return;
           const paths = "paths" in payload ? payload.paths : [];
           void Promise.all(paths.map(readDroppedFile)).then((files) =>
             handlers.onDrop(files.filter((f): f is PickedFile => !!f)),

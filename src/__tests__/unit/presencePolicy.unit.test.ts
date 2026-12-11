@@ -3,7 +3,11 @@
  * inteiro, não só da janela). Regra pura. Sem rede e sem relógio real.
  */
 import { describe, expect, test } from "bun:test";
-import { AUTO_AWAY_AFTER_SECONDS, resolvePresence } from "@core/presence/presencePolicy";
+import {
+  AUTO_AWAY_AFTER_SECONDS,
+  AUTO_AWAY_OPTIONS,
+  resolvePresence,
+} from "@core/presence/presencePolicy";
 
 const AGORA = Date.UTC(2026, 11, 11, 15, 0, 0);
 
@@ -71,5 +75,33 @@ describe("resolvePresence", () => {
       show: "online",
       auto: false,
     });
+  });
+});
+
+describe("tempo até ausente configurável", () => {
+  test("usa o tempo escolhido nas configurações", () => {
+    const base = { manual: { show: "online" as const }, now: AGORA, awayAfterSeconds: 600 };
+    expect(resolvePresence({ ...base, idleSeconds: 599 }).show).toBe("online");
+    expect(resolvePresence({ ...base, idleSeconds: 600 }).show).toBe("away");
+  });
+
+  test("Nunca (0) não marca ausente sozinho", () => {
+    expect(
+      resolvePresence({
+        manual: { show: "online" },
+        idleSeconds: 99_999,
+        now: AGORA,
+        awayAfterSeconds: 0,
+      }).show,
+    ).toBe("online");
+  });
+});
+
+describe("opções do tempo até ausente", () => {
+  test("começa em 2 minutos e tem Nunca", () => {
+    expect(AUTO_AWAY_OPTIONS.find((o) => o.seconds === AUTO_AWAY_AFTER_SECONDS)?.label).toBe(
+      "2 minutos",
+    );
+    expect(AUTO_AWAY_OPTIONS.at(-1)).toEqual({ seconds: 0, label: "Nunca" });
   });
 });

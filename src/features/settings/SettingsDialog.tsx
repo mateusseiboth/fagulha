@@ -1,4 +1,5 @@
-import { Camera, Loader2, Palmtree } from "lucide-react";
+import { Camera, Clock, Loader2, Palmtree } from "lucide-react";
+import { AUTO_AWAY_OPTIONS } from "@core/presence/presencePolicy";
 import { useRef, useState } from "react";
 import { Avatar } from "@components/ui/Avatar";
 import { Button } from "@components/ui/Button";
@@ -124,6 +125,33 @@ const VacationSection = () => {
   );
 };
 
+const AwaySection = () => {
+  const awayAfterSeconds = useSettingsStore((s) => s.awayAfterSeconds);
+  const setAwayAfterSeconds = useSettingsStore((s) => s.setAwayAfterSeconds);
+
+  return (
+    <Section icon={<Clock className="size-4" />} title="Ausente automático">
+      <label className="flex items-center justify-between gap-3">
+        <span className="text-sm text-ink-300">Ficar ausente depois de</span>
+        <select
+          value={awayAfterSeconds}
+          onChange={(e) => setAwayAfterSeconds(Number(e.target.value))}
+          className="rounded-xl border border-ink-700 bg-ink-850 px-3 py-1.5 text-sm outline-none focus:border-brand-500"
+        >
+          {AUTO_AWAY_OPTIONS.map((o) => (
+            <option key={o.seconds} value={o.seconds}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p className="mt-2 text-xs text-ink-500">
+        Conta o tempo sem usar o computador, mesmo com o Fagulha minimizado.
+      </p>
+    </Section>
+  );
+};
+
 export const SettingsDialog = () => {
   const open = useSettingsStore((s) => s.settingsOpen);
   const close = useSettingsStore((s) => s.closeSettings);
@@ -131,6 +159,7 @@ export const SettingsDialog = () => {
     <Dialog open={open} onClose={close} title="Configurações">
       <div className="flex flex-col gap-4">
         <ProfileSection />
+        <AwaySection />
         <VacationSection />
       </div>
     </Dialog>

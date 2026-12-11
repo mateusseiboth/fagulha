@@ -1,10 +1,14 @@
 import { ImagePlus, Plus, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type DragEvent } from "react";
+import { DROP_ZONE_ATTRIBUTE } from "@core/transfer/dropZone";
 import { cn } from "@lib/cn";
+import { platform } from "@lib/platform";
 import type { StoredSticker } from "@features/stickers/stickerLibrary";
 import { useStickers } from "@features/stickers/useStickers";
 
 const filesOf = (list: FileList | null | undefined) => [...(list ?? [])];
+
+const STICKER_ZONE = "stickers";
 
 export const StickerPicker = ({ onPick }: { onPick: (sticker: StoredSticker) => void }) => {
   const { data: stickers = [], importStickers, removeSticker, isImporting } = useStickers();
@@ -25,6 +29,25 @@ export const StickerPicker = ({ onPick }: { onPick: (sticker: StoredSticker) => 
     return () => window.removeEventListener("paste", onPaste);
   }, [importStickers]);
 
+  // App instalado: o arquivo solto chega pelo evento nativo, não pelo onDrop do HTML.
+  useEffect(
+    () =>
+      platform.onFileDrop({
+        zone: STICKER_ZONE,
+        onHover: setDragging,
+        onDrop: (picked) => void importStickers(picked.map((p) => p.file)),
+      }),
+    [importStickers],
+  );
+
+  // Seletor do sistema (deixa digitar o caminho); no navegador cai no input do HTML.
+  const pickStickers = async () => {
+    const picked = platform.pickFiles();
+    if (!picked) return fileRef.current?.click();
+    const files = await picked.catch(() => []);
+    if (files.length > 0) await importStickers(files.map((p) => p.file));
+  };
+
   const onDrop = (event: DragEvent) => {
     event.preventDefault();
     setDragging(false);
@@ -33,6 +56,7 @@ export const StickerPicker = ({ onPick }: { onPick: (sticker: StoredSticker) => 
 
   return (
     <div
+      {...{ [DROP_ZONE_ATTRIBUTE]: STICKER_ZONE }}
       onDragOver={(e) => {
         e.preventDefault();
         setDragging(true);
@@ -48,14 +72,16 @@ export const StickerPicker = ({ onPick }: { onPick: (sticker: StoredSticker) => 
         <p className="text-[11px] font-medium tracking-wide text-ink-500 uppercase">
           Minhas figurinhas
         </p>
-        <button
-          onClick={() => fileRef.current?.click()}
-          disabled={isImporting}
-          className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-brand-300 hover:bg-ink-750"
-        >
-          <Plus className="size-3.5" />
-          Adicionar
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+            onClick={() => void pickStickers()}
+            disabled={isImporting}
+            className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-brand-300 hover:bg-ink-750"
+          >
+            <Plus className="size-3.5" />
+            Adicionar
+          </button>
+        </div>
         <input
           ref={fileRef}
           type="file"
@@ -70,7 +96,7 @@ export const StickerPicker = ({ onPick }: { onPick: (sticker: StoredSticker) => 
       </div>
       {stickers.length === 0 ? (
         <button
-          onClick={() => fileRef.current?.click()}
+          onClick={() => void pickStickers()}
           className="flex w-full flex-col items-center gap-2 rounded-xl border border-dashed border-ink-700 py-8 text-xs text-ink-500 hover:border-brand-500/50 hover:text-ink-300"
         >
           <ImagePlus className="size-6" />

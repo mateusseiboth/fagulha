@@ -22,8 +22,9 @@ Mensageiro desktop (Windows e Linux) para o Openfire da empresa, compatível com
 - Efeitos `/attention` (traz a janela para frente, mesmo minimizada), `/party` e `/space`.
 - Alertas do servidor (mensagens `headline`) em banner e notificação.
 - Mensagem em massa (XEP-0033): separa sozinho quem recebe cifrado de quem recebe aberto.
-- Presença manual (disponível, ausente, ocupado) e **ausente automático depois de 2 minutos sem
-  usar o computador**, inclusive com o app minimizado.
+- Presença manual (disponível, ausente, ocupado) e **ausente automático depois de um tempo sem
+  usar o computador** (2 minutos por padrão, ajustável em Configurações, ou nunca), inclusive com o
+  app minimizado.
 - Bandeja do sistema: fechar a janela não desconecta.
 
 ## Rodando
