@@ -1,7 +1,9 @@
+import { canUseProvider } from "@core/access/privilegedUsers";
 import { Megaphone, MessageCircle, Send, Settings, Smartphone } from "lucide-react";
 import { Logo } from "@components/ui/Logo";
 import { cn } from "@lib/cn";
 import { totalUnread } from "@core/sidecar/providerReducer";
+import { useAccountStore } from "@stores/useAccountStore";
 import { useChatStore } from "@stores/useChatStore";
 import { useProviderStore } from "@stores/useProviderStore";
 import { useSettingsStore } from "@stores/useSettingsStore";
@@ -20,6 +22,10 @@ const PROVIDERS: Array<{
   { id: "whatsapp", label: "WhatsApp", icon: Smartphone, external: true },
   { id: "telegram", label: "Telegram", icon: Send, external: true },
 ];
+
+/** WhatsApp só para os usuários restritos; o chat da empresa é de todos. */
+const isAllowed = (provider: Provider, me: string) =>
+  provider === "xmpp" || canUseProvider(provider, me);
 
 const UnreadBadge = ({ provider }: { provider: Provider }) => {
   const xmpp = useChatStore((s) =>
@@ -43,7 +49,8 @@ export const ProviderRail = () => {
   const openSettings = useSettingsStore((s) => s.openSettings);
   const externalVisible = useUiStore((s) => s.externalVisible);
   useExternalShortcut();
-  const visible = PROVIDERS.filter((p) => externalVisible || !p.external);
+  const me = useAccountStore((s) => s.me) ?? "";
+  const visible = PROVIDERS.filter((p) => isAllowed(p.id, me) && (externalVisible || !p.external));
 
   return (
     <nav className="flex w-[68px] shrink-0 flex-col items-center gap-2 border-r border-ink-800 bg-ink-950 py-4">

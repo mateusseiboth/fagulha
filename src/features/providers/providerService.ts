@@ -2,6 +2,8 @@
  * WhatsApp e Telegram: sobe o sidecar, liga os eventos à store e expõe as ações da tela.
  * Nada aqui toca o XMPP: são mundos separados, só dividem a janela.
  */
+import { canUseProvider } from "@core/access/privilegedUsers";
+import { useAccountStore } from "@stores/useAccountStore";
 import { shouldNotifyProviderMessage } from "@core/sidecar/providerNotify";
 import { buildNotificationTarget } from "@core/chat/notificationTarget";
 import type { PresenceInfo, TypingInfo } from "@core/sidecar/providerPresence";
@@ -105,9 +107,13 @@ const EVENT_HANDLERS: Record<string, (provider: ExternalProvider, data: unknown)
   },
 };
 
+/** WhatsApp só para os usuários restritos; quem não pode nem conecta nem recebe evento. */
+const allowedProviders = () =>
+  PROVIDERS.filter((p) => canUseProvider(p, useAccountStore.getState().me ?? ""));
+
 const onEvent = (event: string, data: unknown) => {
   const [provider, kind] = event.split(".") as [ExternalProvider, string];
-  if (!PROVIDERS.includes(provider)) return;
+  if (!allowedProviders().includes(provider)) return;
   EVENT_HANDLERS[kind ?? ""]?.(provider, data);
 };
 
@@ -151,7 +157,9 @@ const boot = async (): Promise<void> => {
   sidecar.onEvent(onEvent);
   store().setAvailable(true);
   await Promise.all(
-    PROVIDERS.map((p) => bootProvider(p).catch((e: unknown) => console.error("[SIDECAR]", p, e))),
+    allowedProviders().map((p) =>
+      bootProvider(p).catch((e: unknown) => console.error("[SIDECAR]", p, e)),
+    ),
   );
 };
 

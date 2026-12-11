@@ -1,3 +1,5 @@
+import { isPrivilegedUser } from "@core/access/privilegedUsers";
+
 /**
  * Cadeado da conversa: decide se o envio sai em `dinoenc:v2` ou aberto.
  *
@@ -38,17 +40,10 @@ export const detectClientFamily = (info: {
 };
 
 /**
- * Só estes usam e oferecem o cadeado (decisão do dono). Os demais mandam tudo aberto e nem veem a
- * opção; continuam DECIFRANDO o que recebem, senão não leriam o que estes mandam.
+ * Só os usuários restritos (`@core/access/privilegedUsers`) usam e oferecem o cadeado. Os demais
+ * mandam tudo aberto e nem veem a opção; continuam DECIFRANDO o que recebem.
  */
-const CRYPTO_USERS = new Set([
-  "marcos@example.com",
-  "veronica@example.com",
-  "camila@example.com",
-]);
-
-export const isCryptoUser = (jid: string) =>
-  CRYPTO_USERS.has((jid.split("/")[0] ?? "").toLowerCase());
+export const isCryptoUser = isPrivilegedUser;
 
 const canAllDecrypt = (clients: readonly ClientFamily[]) =>
   clients.length > 0 && clients.every((c) => DECRYPTING_FAMILIES.has(c));
