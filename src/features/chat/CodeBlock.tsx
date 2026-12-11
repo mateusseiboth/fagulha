@@ -58,8 +58,8 @@ export const CodeBlock = ({ code, lang }: { code: string; lang: string }) => {
   };
 
   return (
-    <div className="my-1.5 overflow-hidden rounded-xl border border-black/20 bg-ink-950/80">
-      <div className="flex items-center justify-between border-b border-white/5 px-3 py-1 text-[11px] text-ink-400">
+    <div className="my-1.5 overflow-hidden rounded-xl border border-well bg-ink-950/80">
+      <div className="flex items-center justify-between border-b border-well px-3 py-1 text-[11px] text-ink-400">
         <span className="font-mono">{lang || "código"}</span>
         <button onClick={copy} className="flex items-center gap-1 hover:text-ink-100">
           {copied ? <Check className="size-3.5 text-emerald-400" /> : <Copy className="size-3.5" />}

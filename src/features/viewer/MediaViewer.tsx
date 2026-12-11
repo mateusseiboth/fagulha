@@ -110,7 +110,7 @@ export const MediaViewer = () => {
   const path = item.path;
 
   return (
-    <div className="fixed inset-0 z-50 flex animate-fade-in flex-col bg-black/90 backdrop-blur-md">
+    <div className="fixed inset-0 z-50 scheme-dark flex animate-fade-in flex-col bg-black/90 backdrop-blur-md">
       <header className="flex h-14 shrink-0 items-center gap-3 px-4">
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-medium text-white">{item.name}</p>

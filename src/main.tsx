@@ -1,5 +1,6 @@
 import "@lib/zod-setup";
 import "./index.css";
+import "@features/settings/applyTheme";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";

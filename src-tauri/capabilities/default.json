@@ -11,6 +11,7 @@
     "core:window:allow-request-user-attention",
     "core:window:allow-is-visible",
     "core:window:allow-is-focused",
+    "core:window:allow-set-theme",
     "notification:default",
     "dialog:allow-save",
     "opener:allow-open-url",

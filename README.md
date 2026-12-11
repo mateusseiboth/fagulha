@@ -30,6 +30,8 @@ Mensageiro desktop (Windows e Linux) para o Openfire da empresa, compatível com
 - Presença manual (disponível, ausente, ocupado) e **ausente automático depois de um tempo sem
   usar o computador** (2 minutos por padrão, ajustável em Configurações, ou nunca), inclusive com o
   app minimizado.
+- **Tema claro e escuro** pelo botão de sol/lua na barra lateral. Cada cor é um par no
+  `src/index.css` (`light-dark(claro, escuro)`), com contraste conferido em teste.
 - Bandeja do sistema: fechar a janela não desconecta.
 - **Arquivos de qualquer tamanho** (testado o fluxo com 1 GB; pensado para 4 GB ou mais), sem
   carregar o arquivo na memória: a página só vê caminho, nome, tamanho e progresso; ler, mandar e

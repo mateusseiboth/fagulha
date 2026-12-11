@@ -1,5 +1,6 @@
 import { canUseProvider } from "@core/access/privilegedUsers";
-import { Megaphone, MessageCircle, Send, Settings, Smartphone } from "lucide-react";
+import { Megaphone, MessageCircle, Moon, Send, Settings, Smartphone, Sun } from "lucide-react";
+import type { Theme } from "@core/theme/theme";
 import { Logo } from "@components/ui/Logo";
 import { cn } from "@lib/cn";
 import { totalUnread } from "@core/sidecar/providerReducer";
@@ -39,6 +40,27 @@ const UnreadBadge = ({ provider }: { provider: Provider }) => {
     <span className="absolute -top-1 -right-1 min-w-5 rounded-full bg-brand-500 px-1 text-center text-[10px] leading-5 font-bold text-white ring-2 ring-ink-950">
       {count > 99 ? "99+" : count}
     </span>
+  );
+};
+
+/** Mostra o tema para onde o clique leva. */
+const THEME_ACTION: Record<Theme, { label: string; icon: typeof Sun }> = {
+  dark: { label: "Usar tema claro", icon: Sun },
+  light: { label: "Usar tema escuro", icon: Moon },
+};
+
+const ThemeToggle = () => {
+  const { label, icon: Icon } = THEME_ACTION[useSettingsStore((s) => s.theme)];
+  const toggleTheme = useSettingsStore((s) => s.toggleTheme);
+  return (
+    <button
+      title={label}
+      aria-label={label}
+      onClick={toggleTheme}
+      className="flex size-11 items-center justify-center rounded-2xl text-ink-400 transition-colors hover:bg-ink-800 hover:text-ember-400"
+    >
+      <Icon className="size-5" />
+    </button>
   );
 };
 
@@ -85,6 +107,7 @@ export const ProviderRail = () => {
         <Megaphone className="size-5" />
       </button>
       <div className="mt-auto flex flex-col items-center gap-3">
+        <ThemeToggle />
         <button
           title="Configurações"
           onClick={openSettings}

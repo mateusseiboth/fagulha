@@ -1,7 +1,5 @@
 @import "tailwindcss";
 
-@custom-variant dark (&:where(.dark, .dark *));
-
 @theme {
   --font-sans:
     "Inter", "Segoe UI Variable", "Segoe UI", "Cantarell", ui-sans-serif, system-ui, sans-serif;
@@ -9,27 +7,43 @@
 
   --color-brand-50: #fff4ec;
   --color-brand-100: #ffe3cf;
-  --color-brand-200: #ffc39b;
-  --color-brand-300: #ff9c5e;
+  --color-brand-200: light-dark(#9c2f00, #ffc39b);
+  --color-brand-300: light-dark(#ad3500, #ff9c5e);
   --color-brand-400: #ff7a2e;
   --color-brand-500: #ff5a0a;
   --color-brand-600: #e64700;
   --color-brand-700: #bf3800;
-  --color-ember-400: #ffb347;
+  --color-ember-400: light-dark(#9a5000, #ffb347);
   --color-ember-500: #ff9f1c;
 
-  --color-ink-950: #121010;
-  --color-ink-900: #181514;
-  --color-ink-850: #1e1a18;
-  --color-ink-800: #252019;
-  --color-ink-750: #2c2622;
-  --color-ink-700: #37302b;
-  --color-ink-600: #4a413b;
-  --color-ink-500: #6b605a;
-  --color-ink-400: #958a83;
-  --color-ink-300: #bcb2ab;
-  --color-ink-200: #ddd5cf;
-  --color-ink-100: #f1ece8;
+  /* Cada cor é um par claro/escuro; quem escolhe é o color-scheme do elemento. Um trecho que fica
+     escuro nos dois temas (balão laranja, visualizador de mídia) usa a classe `scheme-dark`. */
+  --color-ink-950: light-dark(#f6f2ee, #121010);
+  --color-ink-900: light-dark(#fdfaf8, #181514);
+  --color-ink-850: light-dark(#ffffff, #1e1a18);
+  --color-ink-800: light-dark(#ede6e0, #252019);
+  --color-ink-750: light-dark(#e5ddd6, #2c2622);
+  --color-ink-700: light-dark(#d6ccc4, #37302b);
+  --color-ink-600: light-dark(#8f837b, #4a413b);
+  --color-ink-500: light-dark(#70645c, #6b605a);
+  --color-ink-400: light-dark(#5c5049, #958a83);
+  --color-ink-300: light-dark(#453b35, #bcb2ab);
+  --color-ink-200: light-dark(#2f2723, #ddd5cf);
+  --color-ink-100: light-dark(#1d1714, #f1ece8);
+  /* Destaque máximo (conversa não lida). */
+  --color-ink-50: light-dark(#0d0a08, #ffffff);
+  /* Fundo rebaixado dentro de um balão: citação, anexo, código curto. */
+  --color-well: light-dark(rgb(0 0 0 / 0.07), rgb(0 0 0 / 0.2));
+
+  /* Cores de aviso do Tailwind: os tons claros dele somem em fundo branco. */
+  --color-red-200: light-dark(#991b1b, #ffc9c9);
+  --color-red-300: light-dark(#b91c1c, #ffa2a2);
+  --color-emerald-400: light-dark(#047857, #00d492);
+  --color-amber-200: light-dark(#854d0e, #fee685);
+  --color-amber-300: light-dark(#92400e, #ffd230);
+  --color-sky-200: light-dark(#075985, #b8e6fe);
+  --color-sky-300: light-dark(#0369a1, #74d4ff);
+  --color-sky-400: light-dark(#0284c7, #00bcff);
 
   --animate-pop-in: pop-in 180ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
   --animate-shake: shake 600ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
@@ -76,6 +90,10 @@
   }
 }
 
+:root {
+  color-scheme: dark;
+}
+
 html,
 body,
 #root {
@@ -104,16 +122,16 @@ body {
 .hljs-keyword,
 .hljs-selector-tag,
 .hljs-built_in {
-  color: #ff9c5e;
+  color: light-dark(#ad3500, #ff9c5e);
 }
 .hljs-string,
 .hljs-attr,
 .hljs-template-tag {
-  color: #b5e48c;
+  color: light-dark(#3f6212, #b5e48c);
 }
 .hljs-number,
 .hljs-literal {
-  color: #ffd166;
+  color: light-dark(#92400e, #ffd166);
 }
 .hljs-comment {
   color: var(--color-ink-500);
@@ -121,11 +139,11 @@ body {
 }
 .hljs-title,
 .hljs-title.function_ {
-  color: #7dd3fc;
+  color: light-dark(#0369a1, #7dd3fc);
 }
 .hljs-type,
 .hljs-class {
-  color: #c4b5fd;
+  color: light-dark(#6d28d9, #c4b5fd);
 }
 .hljs-variable,
 .hljs-params {

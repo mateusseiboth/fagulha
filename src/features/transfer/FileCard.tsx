@@ -76,7 +76,7 @@ const CANCELABLE: ReadonlySet<TransferStatus> = new Set([
 /** Arquivo grande e só o caminho lento: a pessoa decide antes de começar. */
 const SlowPathPrompt = ({ t }: { t: Transfer }) =>
   t.status === "confirm" ? (
-    <div className="mt-2 rounded-xl bg-black/20 p-2.5 text-xs">
+    <div className="mt-2 rounded-xl bg-well p-2.5 text-xs">
       <p>Conexão rápida indisponível. Pelo caminho lento este arquivo pode levar muito tempo.</p>
       <div className="mt-2 flex gap-2">
         <Button className="h-8 px-3 text-xs" onClick={() => confirmSlowPath(t.id, true)}>
@@ -123,7 +123,7 @@ const buildMenu = (t: Transfer): MenuItem[] => {
 
 const Progress = ({ t }: { t: Transfer }) =>
   t.status === "transferring" ? (
-    <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-black/25">
+    <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-well">
       {/* scaleX e sem transição: animar largura a cada atualização deixava a barra presa no começo. */}
       <div
         className="h-full w-full origin-left rounded-full bg-ember-400"
@@ -177,7 +177,7 @@ export const FileCard = ({
         />
       ) : null}
       <div className="flex items-center gap-3">
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-black/20">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-well">
           {STATUS_ICON[t.status]}
         </span>
         <div className="min-w-0 flex-1">
@@ -190,7 +190,7 @@ export const FileCard = ({
             onClick={() => cancelTransfer(t.id)}
             title="Cancelar"
             aria-label="Cancelar transferência"
-            className="flex size-8 items-center justify-center rounded-lg opacity-70 hover:bg-black/20 hover:opacity-100"
+            className="flex size-8 items-center justify-center rounded-lg opacity-70 hover:bg-well hover:opacity-100"
           >
             <X className="size-4" />
           </button>
@@ -199,7 +199,7 @@ export const FileCard = ({
           <button
             onClick={(e) => setMenu({ x: e.clientX, y: e.clientY })}
             title="Opções"
-            className="flex size-8 items-center justify-center rounded-lg opacity-70 hover:bg-black/20 hover:opacity-100"
+            className="flex size-8 items-center justify-center rounded-lg opacity-70 hover:bg-well hover:opacity-100"
           >
             <MoreVertical className="size-4" />
           </button>

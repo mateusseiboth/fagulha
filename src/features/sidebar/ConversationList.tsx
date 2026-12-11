@@ -42,7 +42,7 @@ const ConversationItem = ({ conversation }: { conversation: Conversation }) => {
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline justify-between gap-2">
           <p
-            className={cn("truncate text-sm font-medium", conversation.unread > 0 && "text-white")}
+            className={cn("truncate text-sm font-medium", conversation.unread > 0 && "text-ink-50")}
           >
             {title}
           </p>

@@ -21,5 +21,11 @@ export default defineConfig({
   clearScreen: false,
   server: { port: 1420, strictPort: true },
   envPrefix: ["VITE_", "TAURI_ENV_"],
-  build: { target: "es2022", chunkSizeWarningLimit: 800 },
+  build: {
+    target: "es2022",
+    // O tema depende do `light-dark()` nativo. Com alvo mais antigo o build reescreve a função e o
+    // botão de tema para de funcionar (só no app instalado). WebView2 e WebKitGTK atuais têm.
+    cssTarget: ["chrome123", "safari17.5"],
+    chunkSizeWarningLimit: 800,
+  },
 });

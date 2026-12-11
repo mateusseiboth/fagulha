@@ -7,6 +7,7 @@ import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import type { Theme } from "@core/theme/theme";
 import { acceptsDrop, DROP_ZONE_ATTRIBUTE } from "@core/transfer/dropZone";
 import { fileNameOf, mimeByName } from "@core/transfer/mimeByName";
 import { save } from "@tauri-apps/plugin-dialog";
@@ -89,6 +90,8 @@ export interface Platform {
   notify(title: string, body: string, target?: string): Promise<void>;
   onNotificationClick(handler: (target: string) => void): void;
   bringToFront(): Promise<void>;
+  /** Barra de título da janela no mesmo tema da interface. */
+  setWindowTheme(theme: Theme): Promise<void>;
   isFocused(): Promise<boolean>;
   /** Chamado quando o usuário pede para sair (menu da bandeja). */
   onQuitRequested(handler: () => Promise<void>): void;
@@ -138,6 +141,7 @@ const createTauriPlatform = (): Platform => ({
   // Windows: truque do AttachThreadInput no Rust (o SetForegroundWindow comum é bloqueado).
   // Linux (Wayland): o GNOME só deixa pedir atenção; o Rust faz o melhor possível.
   bringToFront: () => invoke("bring_to_front"),
+  setWindowTheme: (theme) => getCurrentWindow().setTheme(theme),
   isFocused: () => getCurrentWindow().isFocused(),
   onQuitRequested: (handler) =>
     void listen(QUIT_EVENT, async () => {
@@ -221,6 +225,7 @@ const createBrowserPlatform = (): Platform => {
         handler((event as CustomEvent<string>).detail),
       ),
     bringToFront: async () => window.focus(),
+    setWindowTheme: async () => {},
     isFocused: async () => document.hasFocus(),
     onQuitRequested: (handler) => window.addEventListener("pagehide", () => void handler()),
     saveDownload: async (name, bytes) => {

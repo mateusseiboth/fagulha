@@ -121,7 +121,7 @@ const VisualMedia = ({ provider, message, video }: MediaProps & { video?: boolea
       onClick={() => void open()}
       className={cn(
         "relative block overflow-hidden",
-        sticker ? "max-w-40" : "w-64 rounded-xl bg-black/20",
+        sticker ? "max-w-40" : "w-64 rounded-xl bg-well",
       )}
     >
       {src && !(video && media?.path) ? (
@@ -139,7 +139,7 @@ const VisualMedia = ({ provider, message, video }: MediaProps & { video?: boolea
         </span>
       ) : null}
       {error ? (
-        <span className="absolute inset-x-0 bottom-0 bg-black/70 px-2 py-1 text-[11px] text-red-200">
+        <span className="absolute inset-x-0 bottom-0 scheme-dark bg-black/70 px-2 py-1 text-[11px] text-red-200">
           {error}
         </span>
       ) : null}
@@ -172,9 +172,9 @@ const AudioMedia = ({ provider, message }: MediaProps) => {
   return (
     <button
       onClick={() => void load()}
-      className="flex w-64 items-center gap-3 rounded-xl bg-black/15 px-3 py-2"
+      className="flex w-64 items-center gap-3 rounded-xl bg-well px-3 py-2"
     >
-      <span className="flex size-9 items-center justify-center rounded-full bg-white/20">
+      <span className="flex size-9 items-center justify-center rounded-full bg-current/20">
         {busy ? <Loader2 className="size-4 animate-spin" /> : <Play className="size-4" />}
       </span>
       <span className="flex-1 text-left text-sm">
@@ -221,7 +221,7 @@ const DocumentMedia = ({ provider, message }: MediaProps) => {
         onClick={() => void open()}
         className="flex min-w-0 flex-1 items-center gap-3 text-left"
       >
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-black/20">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-well">
           {busy ? <Loader2 className="size-5 animate-spin" /> : <FileIcon className="size-5" />}
         </span>
         <span className="min-w-0">
@@ -236,7 +236,7 @@ const DocumentMedia = ({ provider, message }: MediaProps) => {
         <button
           onClick={(e) => setMenu({ x: e.clientX, y: e.clientY })}
           title="Opções"
-          className="flex size-8 items-center justify-center rounded-lg opacity-70 hover:bg-black/20 hover:opacity-100"
+          className="flex size-8 items-center justify-center rounded-lg opacity-70 hover:bg-well hover:opacity-100"
         >
           <MoreVertical className="size-4" />
         </button>

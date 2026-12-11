@@ -118,7 +118,7 @@ const ChatItem = ({ provider, chat }: { provider: ExternalProvider; chat: Sideca
       <ProviderAvatar provider={provider} chat={chat} />
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline justify-between gap-2">
-          <p className={cn("truncate text-sm font-medium", chat.unread > 0 && "text-white")}>
+          <p className={cn("truncate text-sm font-medium", chat.unread > 0 && "text-ink-50")}>
             {titleOf(chat)}
           </p>
           {chat.lastMessage ? (
@@ -306,7 +306,7 @@ const Bubble = ({
             !bare && "rounded-2xl px-3.5 py-2",
             !bare &&
               (message.fromMe
-                ? "bg-gradient-to-br from-brand-500 to-brand-600 text-white"
+                ? "scheme-dark bg-gradient-to-br from-brand-500 to-brand-600 text-white"
                 : "bg-ink-800 text-ink-100"),
             focused && "ring-2 ring-ember-400 ring-offset-2 ring-offset-ink-950",
           )}
@@ -316,8 +316,8 @@ const Bubble = ({
               className={cn(
                 "mb-1.5 rounded-lg border-l-2 px-2.5 py-1 text-xs",
                 message.fromMe
-                  ? "border-white/60 bg-black/15"
-                  : "border-brand-400 bg-black/20 text-ink-300",
+                  ? "border-white/60 bg-well"
+                  : "border-brand-400 bg-well text-ink-300",
               )}
             >
               <p className="line-clamp-2">{message.replyTo.text ?? "Mensagem respondida"}</p>
@@ -345,7 +345,7 @@ const Bubble = ({
                 setEditing(false);
                 void saveEdit(message, draft);
               }}
-              className="selectable w-72 resize-none rounded-lg bg-black/20 p-2 text-sm outline-none"
+              className="selectable w-72 resize-none rounded-lg bg-well p-2 text-sm outline-none"
             />
           ) : null}
         </div>

@@ -2,6 +2,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { AUTO_AWAY_AFTER_SECONDS } from "@core/presence/presencePolicy";
+import { DEFAULT_THEME, nextTheme, type Theme } from "@core/theme/theme";
 
 export interface VacationSettings {
   enabled: boolean;
@@ -12,9 +13,11 @@ interface SettingsStore {
   vacation: VacationSettings;
   /** Tempo sem usar o computador até ficar ausente. `0`: nunca. */
   awayAfterSeconds: number;
+  theme: Theme;
   settingsOpen: boolean;
   setVacation(vacation: VacationSettings): void;
   setAwayAfterSeconds(seconds: number): void;
+  toggleTheme(): void;
   openSettings(): void;
   closeSettings(): void;
 }
@@ -24,15 +27,21 @@ export const useSettingsStore = create<SettingsStore>()(
     (set) => ({
       vacation: { enabled: false, text: "" },
       awayAfterSeconds: AUTO_AWAY_AFTER_SECONDS,
+      theme: DEFAULT_THEME,
       settingsOpen: false,
       setVacation: (vacation) => set({ vacation }),
       setAwayAfterSeconds: (awayAfterSeconds) => set({ awayAfterSeconds }),
+      toggleTheme: () => set((s) => ({ theme: nextTheme(s.theme) })),
       openSettings: () => set({ settingsOpen: true }),
       closeSettings: () => set({ settingsOpen: false }),
     }),
     {
       name: "fagulha.settings",
-      partialize: (s) => ({ vacation: s.vacation, awayAfterSeconds: s.awayAfterSeconds }),
+      partialize: (s) => ({
+        vacation: s.vacation,
+        awayAfterSeconds: s.awayAfterSeconds,
+        theme: s.theme,
+      }),
     },
   ),
 );

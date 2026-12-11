@@ -24,10 +24,7 @@ const InlineText = ({ text }: { text: string }) => (
         <Fragment key={i}>
           {part.split(/(`[^`\n]+`)/g).map((chunk, j) =>
             /^`[^`\n]+`$/.test(chunk) ? (
-              <code
-                key={j}
-                className="rounded-md bg-black/25 px-1.5 py-0.5 font-mono text-[0.85em]"
-              >
+              <code key={j} className="rounded-md bg-well px-1.5 py-0.5 font-mono text-[0.85em]">
                 {chunk.slice(1, -1)}
               </code>
             ) : (

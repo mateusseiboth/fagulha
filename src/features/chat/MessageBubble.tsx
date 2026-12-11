@@ -129,7 +129,7 @@ export const MessageBubble = memo(
               !isBare(message.content) && "rounded-2xl px-3.5 py-2 shadow-sm",
               !isBare(message.content) &&
                 (outgoing
-                  ? "bg-gradient-to-br from-brand-500 to-brand-600 text-white"
+                  ? "scheme-dark bg-gradient-to-br from-brand-500 to-brand-600 text-white"
                   : "bg-ink-800 text-ink-100"),
               !isBare(message.content) && outgoing && last && "rounded-br-md",
               !isBare(message.content) && !outgoing && last && "rounded-bl-md",
@@ -140,8 +140,8 @@ export const MessageBubble = memo(
                 className={cn(
                   "mb-1.5 rounded-lg border-l-2 px-2.5 py-1 text-xs",
                   outgoing
-                    ? "border-white/60 bg-black/15 text-white/85"
-                    : "border-brand-400 bg-black/20 text-ink-300",
+                    ? "border-white/60 bg-well text-white/85"
+                    : "border-brand-400 bg-well text-ink-300",
                 )}
               >
                 <p className="line-clamp-3 whitespace-pre-wrap">{message.replyTo.quote}</p>
