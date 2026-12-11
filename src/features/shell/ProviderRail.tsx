@@ -1,12 +1,11 @@
 import { canUseProvider } from "@core/access/privilegedUsers";
 import { Megaphone, MessageCircle, Moon, Send, Settings, Smartphone, Sun } from "lucide-react";
+import { badgeLabelOf } from "@core/chat/unreadBadge";
 import type { Theme } from "@core/theme/theme";
 import { Logo } from "@components/ui/Logo";
 import { cn } from "@lib/cn";
-import { totalUnread } from "@core/sidecar/providerReducer";
+import { useUnreadCounts } from "@features/notifications/useUnreadCounts";
 import { useAccountStore } from "@stores/useAccountStore";
-import { useChatStore } from "@stores/useChatStore";
-import { useProviderStore } from "@stores/useProviderStore";
 import { useSettingsStore } from "@stores/useSettingsStore";
 import { useUiStore, type Provider } from "@stores/useUiStore";
 import { PresenceMenu } from "@features/presence/PresenceMenu";
@@ -29,16 +28,11 @@ const isAllowed = (provider: Provider, me: string) =>
   provider === "xmpp" || canUseProvider(provider, me);
 
 const UnreadBadge = ({ provider }: { provider: Provider }) => {
-  const xmpp = useChatStore((s) =>
-    Object.values(s.conversations).reduce((sum, c) => sum + c.unread, 0),
-  );
-  const whatsapp = useProviderStore((s) => totalUnread(s.data.whatsapp));
-  const telegram = useProviderStore((s) => totalUnread(s.data.telegram));
-  const count = { xmpp, whatsapp, telegram }[provider];
-  if (count === 0) return null;
+  const label = badgeLabelOf(useUnreadCounts()[provider]);
+  if (!label) return null;
   return (
     <span className="absolute -top-1 -right-1 min-w-5 rounded-full bg-brand-500 px-1 text-center text-[10px] leading-5 font-bold text-white ring-2 ring-ink-950">
-      {count > 99 ? "99+" : count}
+      {label}
     </span>
   );
 };

@@ -13,16 +13,23 @@ export interface ConversationMarkers {
 
 export type MarkerState = Record<string, ConversationMarkers>;
 
-const indexOf = (
-  messages: ReadonlyArray<{ id: string; serverId?: string }>,
-  id: string | undefined,
-) => (id === undefined ? -1 : messages.findIndex((m) => m.id === id || m.serverId === id));
+/** O contato pode confirmar pelo id da correção: vale para a mensagem corrigida. */
+interface MarkedMessage {
+  id: string;
+  serverId?: string;
+  correctionId?: string;
+}
+
+const indexOf = (messages: ReadonlyArray<MarkedMessage>, id: string | undefined) =>
+  id === undefined
+    ? -1
+    : messages.findIndex((m) => [m.id, m.serverId, m.correctionId].includes(id));
 
 /** Mantém o "lido" mais recente: marcador atrasado de uma mensagem antiga não desfaz o novo. */
 const newerDisplayed = (
   current: string | undefined,
   next: string,
-  messages?: ReadonlyArray<{ id: string; serverId?: string }>,
+  messages?: ReadonlyArray<MarkedMessage>,
 ) => {
   if (!current || !messages) return next;
   return indexOf(messages, next) >= indexOf(messages, current) ? next : current;
@@ -33,7 +40,7 @@ const MARKER_APPLIERS: Record<
   (
     c: ConversationMarkers,
     id: string,
-    messages?: ReadonlyArray<{ id: string }>,
+    messages?: ReadonlyArray<MarkedMessage>,
   ) => ConversationMarkers
 > = {
   received: (c, id) => ({ ...c, received: { ...c.received, [id]: true } }),
@@ -47,7 +54,7 @@ const MARKER_APPLIERS: Record<
 export const applyMarker = (
   state: MarkerState,
   { conversationId, id, marker }: { conversationId: string; id: string; marker: Marker },
-  messages?: ReadonlyArray<{ id: string; serverId?: string }>,
+  messages?: ReadonlyArray<MarkedMessage>,
 ): MarkerState => ({
   ...state,
   [conversationId]: MARKER_APPLIERS[marker](
@@ -57,7 +64,7 @@ export const applyMarker = (
   ),
 });
 
-type StatusMessage = { id: string; serverId?: string; direction?: "in" | "out" };
+type StatusMessage = MarkedMessage & { direction?: "in" | "out" };
 
 /** Resposta do contato depois da minha mensagem: ele viu a conversa, mesmo sem marcador. */
 const answeredAfter = (messages: ReadonlyArray<StatusMessage>, index: number) =>

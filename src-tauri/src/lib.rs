@@ -8,6 +8,7 @@ mod notifications;
 mod open_with;
 mod idle;
 mod socks5;
+mod taskbar;
 mod transfers;
 mod tray;
 
@@ -56,6 +57,7 @@ pub fn run() {
             exit_app,
             bring_to_front::bring_to_front,
             notifications::notify_message,
+            taskbar::set_unread_badge,
             downloads::save_download,
             downloads::write_temp_file,
             dropped_files::stat_dropped_file,
@@ -80,6 +82,7 @@ pub fn run() {
         ])
         .setup(|app| {
             tray::setup(app.handle())?;
+            taskbar::setup(app.handle());
             let sent = file_access::setup(app.handle()).map_err(|e| Box::<dyn std::error::Error>::from(e))?;
             app.manage(sent);
             Ok(())

@@ -3,7 +3,7 @@
 //! O `target` é opaco para o Rust: volta para a página no evento, que sabe qual conversa abrir.
 use tauri::{AppHandle, Emitter};
 
-use crate::bring_to_front;
+use crate::{bring_to_front, taskbar};
 
 const CLICK_EVENT: &str = "fagulha://notification-clicked";
 
@@ -23,9 +23,10 @@ mod platform {
         // em desenvolvimento o Windows só aceita toast com o id do PowerShell.
         let app_id = if cfg!(debug_assertions) { Toast::POWERSHELL_APP_ID.to_string() } else { app.config().identifier.clone() };
         let handle = app.clone();
-        Toast::new(&app_id)
-            .title(title)
-            .text1(body)
+        // Mensagem chega sem corpo no Windows (só quem enviou): sem a linha vazia embaixo.
+        let toast = Toast::new(&app_id).title(title);
+        let toast = if body.is_empty() { toast } else { toast.text1(body) };
+        toast
             .duration(Duration::Short)
             .on_activated(move |_| {
                 super::on_click(&handle, &target);
@@ -64,5 +65,6 @@ mod platform {
 
 #[tauri::command]
 pub fn notify_message(app: AppHandle, title: String, body: String, target: String) -> Result<(), String> {
+    taskbar::flash(&app);
     platform::show(&app, &title, &body, target)
 }

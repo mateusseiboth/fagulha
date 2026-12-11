@@ -22,6 +22,7 @@ import type { AlertMessage, ChatMessage, ChatState, Marker } from "@core/xmpp/st
 import { applyMarker, type MarkerState } from "@core/chat/messageStatus";
 import type { RoomBookmark } from "@core/xmpp/stanzas/muc";
 import type { ContactShow, IncomingPresence } from "@core/xmpp/stanzas/presence";
+import { isWindowFocused } from "@lib/windowFocus";
 import type { RosterContact } from "@core/xmpp/stanzas/roster";
 
 export interface Occupant {
@@ -47,6 +48,7 @@ interface ChatStore extends ConversationState {
   addMessages(messages: ChatMessage[], options?: { fromHistory?: boolean }): void;
   openConversation(id: string, kind: ConversationKind): void;
   closeConversation(): void;
+  markRead(id: string): void;
   setRoster(roster: RosterContact[]): void;
   setBookmarks(bookmarks: RoomBookmark[]): void;
   applyPresence(presence: IncomingPresence): void;
@@ -114,7 +116,7 @@ export const useChatStore = create<ChatStore>()(
       addMessages: (messages, options) =>
         set((s) =>
           insertMessages(s, messages, {
-            activeId: s.activeId,
+            activeId: isWindowFocused() ? s.activeId : undefined,
             ...(options?.fromHistory ? { fromHistory: true } : {}),
           }),
         ),
@@ -125,6 +127,7 @@ export const useChatStore = create<ChatStore>()(
           replyTo: undefined,
         })),
       closeConversation: () => set({ activeId: undefined, replyTo: undefined }),
+      markRead: (id) => set((s) => (s.conversations[id]?.unread ? markConversationRead(s, id) : s)),
       setRoster: (roster) => set({ roster }),
       setBookmarks: (bookmarks) => set({ bookmarks }),
       applyPresence: (presence) =>

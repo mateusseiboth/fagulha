@@ -25,6 +25,7 @@ export const FAGULHA_DISCO: DiscoInfo = {
     NS.RECEIPTS,
     NS.REPLY,
     NS.FALLBACK,
+    NS.CORRECTION,
     NS.IDLE,
     NS.VERSION,
     "urn:xmpp:ping",

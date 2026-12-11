@@ -1,9 +1,10 @@
-import { Check, Forward, Lock, Reply } from "lucide-react";
+import { Check, Forward, Lock, Pencil, Reply } from "lucide-react";
 import { memo, useState } from "react";
 import { formatMessageTime } from "@core/chat/preview";
 import type { ChatContent } from "@core/chat/chatContent";
 import { claimEntrance } from "@core/chat/entrance";
 import { isForwardable } from "@core/chat/forward";
+import { isEditable, isEdited } from "@core/chat/messageEdit";
 import type { ChatMessage } from "@core/xmpp/stanzas/message";
 import { Avatar } from "@components/ui/Avatar";
 import { cn } from "@lib/cn";
@@ -12,6 +13,8 @@ import { useForwardStore, useSelecting } from "@stores/useForwardStore";
 import { useUiStore } from "@stores/useUiStore";
 import { StickerView } from "@features/stickers/StickerView";
 import { FileCard } from "@features/transfer/FileCard";
+import { EditBox } from "@features/chat/EditBox";
+import { useEditMessage } from "@features/chat/useSendMessage";
 import { RichText } from "@features/chat/RichText";
 import { DeliveryTicks } from "@features/chat/DeliveryTicks";
 import { displayNameOf } from "@features/xmpp/storeSink";
@@ -73,6 +76,18 @@ const SelectMark = ({ checked, enabled }: { checked: boolean; enabled: boolean }
 const ACTION_BUTTON =
   "flex size-7 shrink-0 self-center items-center justify-center rounded-full text-ink-500 opacity-0 transition-opacity group-hover:opacity-100 hover:bg-ink-800 hover:text-ink-100";
 
+const EditMessage = ({ message, onClose }: { message: ChatMessage; onClose: () => void }) => {
+  const { mutateAsync } = useEditMessage();
+  if (message.content.kind !== "text") return null;
+  return (
+    <EditBox
+      initial={message.content.text}
+      onSave={(text) => mutateAsync({ message, text })}
+      onClose={onClose}
+    />
+  );
+};
+
 const senderOf = (m: ChatMessage) =>
   m.type === "groupchat" ? (m.senderName ?? "") : displayNameOf(m.from);
 
@@ -81,6 +96,8 @@ export const MessageBubble = memo(
     const setReplyTo = useChatStore((s) => s.setReplyTo);
     const focused = useUiStore((s) => s.focusMessageId === message.id);
     const [entering] = useState(() => claimEntrance(message));
+    const [editing, setEditing] = useState(false);
+    const edited = isEdited(message);
     const outgoing = message.direction === "out";
     const sender = senderOf(message);
     const showName = first && !outgoing && message.type === "groupchat";
@@ -153,14 +170,19 @@ export const MessageBubble = memo(
                 outgoing={outgoing && !isBare(message.content)}
               />
             ) : null}
-            {renderContent(message)}
+            {editing ? (
+              <EditMessage message={message} onClose={() => setEditing(false)} />
+            ) : (
+              renderContent(message)
+            )}
           </div>
 
-          {last ? (
+          {last || edited ? (
             <span className="mt-1 flex items-center gap-1 px-1 text-[11px] text-ink-500">
               {message.encrypted ? (
                 <Lock className="size-3 text-ember-400/80" aria-label="Cifrada" />
               ) : null}
+              {edited ? "editada · " : ""}
               {formatMessageTime(message.timestamp)}
               {outgoing && message.type === "chat" ? <DeliveryTicks message={message} /> : null}
             </span>
@@ -177,6 +199,11 @@ export const MessageBubble = memo(
             {forwardable ? (
               <button onClick={startForward} title="Encaminhar" className={ACTION_BUTTON}>
                 <Forward className="size-4" />
+              </button>
+            ) : null}
+            {isEditable(message) ? (
+              <button onClick={() => setEditing(true)} title="Editar" className={ACTION_BUTTON}>
+                <Pencil className="size-4" />
               </button>
             ) : null}
           </>

@@ -9,7 +9,8 @@ Mensageiro desktop (Windows e Linux) para o Openfire da empresa, compatível com
 
 - Login XMPP por WebSocket com **SCRAM-SHA-1** (nunca PLAIN: o servidor não tem TLS), login
   automático com a senha no cofre do sistema (Secret Service / Credential Manager).
-- Contatos por grupo compartilhado, com presença; conversas; salas favoritas (formato do Spark e
+- Contatos por grupo compartilhado, com presença (grupo fechado continua fechado ao reabrir o app);
+  conversas; salas favoritas (formato do Spark e
   do Dino).
 - Histórico do servidor (MAM), carregado ao rolar para cima. Carbons: o que você manda pelo Dino
   aparece aqui e vice-versa.
@@ -21,6 +22,9 @@ Mensageiro desktop (Windows e Linux) para o Openfire da empresa, compatível com
 - **Encaminhar**: seleciona mensagens (texto, código, figurinha) e manda para uma ou mais conversas,
   marcadas "Encaminhada de Fulano". O Spark recebe a etiqueta como primeira linha do texto; arquivo
   não se encaminha.
+- **Editar mensagem** (XEP-0308): o lápis ao lado da minha mensagem de texto, em conversa direta ou
+  sala. Fagulha e Dino trocam o texto no lugar, com a marca "editada"; o Spark não conhece edição e
+  mostra o texto corrigido como mensagem nova. Encaminhada não se edita.
 - Figurinhas (`dinosticker:v1`): coleção local, adicionar por arquivo, arrastar ou colar, salvar
   figurinha recebida. As grandes (acima de ~570 KB, até 10 MB) vão em pedaços pelo PubSub do
   servidor (`dinosticker:v2`), que só o Fagulha lê por enquanto.
@@ -33,6 +37,9 @@ Mensageiro desktop (Windows e Linux) para o Openfire da empresa, compatível com
 - **Tema claro e escuro** pelo botão de sol/lua na barra lateral. Cada cor é um par no
   `src/index.css` (`light-dark(claro, escuro)`), com contraste conferido em teste.
 - Bandeja do sistema: fechar a janela não desconecta.
+- **Windows**: a notificação mostra só quem enviou, sem o texto. O ícone da barra de tarefas mostra
+  o número de não lidas e pisca até a janela ser aberta; fechada para a bandeja, ela volta
+  minimizada na barra para poder piscar (como o Spark).
 - **Arquivos de qualquer tamanho** (testado o fluxo com 1 GB; pensado para 4 GB ou mais), sem
   carregar o arquivo na memória: a página só vê caminho, nome, tamanho e progresso; ler, mandar e
   gravar fica no Rust. Progresso com velocidade e tempo restante, cancelar dos dois lados.

@@ -39,6 +39,7 @@ import {
   subscribePresence,
 } from "@features/providers/providerService";
 import { MessageActions } from "@features/providers/MessageActions";
+import { EditBox } from "@features/chat/EditBox";
 import { useEditMessage } from "@features/providers/useEditMessage";
 import { describeContactStatus } from "@core/sidecar/providerPresence";
 import { openProviderMedia } from "@features/providers/providerViewer";
@@ -278,7 +279,6 @@ const Bubble = ({
 }) => {
   const bare = !!message.media && BARE_KINDS.has(message.media.kind) && !message.text;
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(message.text ?? "");
   const saveEdit = useEditMessage(provider);
   const reactions = groupReactions(message);
   return (
@@ -334,18 +334,10 @@ const Bubble = ({
           ) : null}
           {!message.deleted && message.text && !editing ? <RichText text={message.text} /> : null}
           {editing ? (
-            <textarea
-              autoFocus
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") setEditing(false);
-                if (e.key !== "Enter" || e.shiftKey) return;
-                e.preventDefault();
-                setEditing(false);
-                void saveEdit(message, draft);
-              }}
-              className="selectable w-72 resize-none rounded-lg bg-well p-2 text-sm outline-none"
+            <EditBox
+              initial={message.text ?? ""}
+              onSave={(text) => saveEdit(message, text)}
+              onClose={() => setEditing(false)}
             />
           ) : null}
         </div>

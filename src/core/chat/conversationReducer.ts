@@ -6,6 +6,7 @@
  */
 import type { ChatMessage } from "@core/xmpp/stanzas/message";
 import type { ConversationKind } from "@core/encryption/encryptionPolicy";
+import { applyCorrection, isCorrectionOf, isStaleCorrection } from "@core/chat/messageEdit";
 
 export interface Conversation {
   id: string;
@@ -88,21 +89,124 @@ const updateConversation = (
   };
 };
 
+const byTimestamp = (a: ChatMessage, b: ChatMessage) => a.timestamp - b.timestamp;
+
+/** Prévia da lista lateral com o texto corrigido, sem mudar o lugar da conversa. */
+const withCorrectedPreview = (
+  conversation: Conversation | undefined,
+  correction: ChatMessage,
+): Conversation | undefined => {
+  const last = conversation?.lastMessage;
+  if (!conversation || !last || !isCorrectionOf(correction, last)) return undefined;
+  return { ...conversation, lastMessage: applyCorrection(last, correction) };
+};
+
+const correctTarget = (
+  state: ConversationState,
+  target: ChatMessage,
+  correction: ChatMessage,
+): ConversationState => {
+  const id = correction.conversationId;
+  const conversation = withCorrectedPreview(state.conversations[id], correction);
+  return {
+    conversations: conversation
+      ? { ...state.conversations, [id]: conversation }
+      : state.conversations,
+    messages: {
+      ...state.messages,
+      [id]: (state.messages[id] ?? []).map((m) =>
+        m === target ? applyCorrection(target, correction) : m,
+      ),
+    },
+  };
+};
+
+/**
+ * Correção de mensagem que ainda não foi carregada: fica na lista como mensagem própria até a
+ * original chegar pelo histórico (`absorbCorrections`). Nunca conta como não lida.
+ */
+const holdCorrection = (
+  state: ConversationState,
+  correction: ChatMessage,
+  options: InsertOptions,
+): ConversationState => {
+  const id = correction.conversationId;
+  const current = state.conversations[id];
+  // Ao vivo, corrigir algo antigo não passa a conversa para o topo.
+  const keepPlace = options.fromHistory ? undefined : current;
+  return {
+    conversations: {
+      ...state.conversations,
+      [id]:
+        withCorrectedPreview(current, correction) ??
+        keepPlace ??
+        updateConversation(current, correction, false),
+    },
+    messages: {
+      ...state.messages,
+      [id]: [...(state.messages[id] ?? []), correction].toSorted(byTimestamp),
+    },
+  };
+};
+
+const insertCorrection = (
+  state: ConversationState,
+  correction: ChatMessage,
+  options: InsertOptions,
+): ConversationState => {
+  const list = state.messages[correction.conversationId] ?? [];
+  const target = list.find((m) => isCorrectionOf(correction, m));
+  if (!target) return holdCorrection(state, correction, options);
+  if (options.fromHistory && isStaleCorrection(target, correction)) return state;
+  return correctTarget(state, target, correction);
+};
+
+/** A original chegou: recebe as correções que estavam esperando por ela, que saem da lista. */
+const absorbCorrections = (state: ConversationState, original: ChatMessage): ConversationState => {
+  const id = original.conversationId;
+  const list = state.messages[id] ?? [];
+  const waiting = list.filter((m) => m !== original && isCorrectionOf(m, original));
+  if (waiting.length === 0) return state;
+  const corrected = waiting.reduce(applyCorrection, original);
+  const messages = list
+    .filter((m) => !waiting.includes(m))
+    .map((m) => (m === original ? corrected : m));
+  const conversation = state.conversations[id]!;
+  const newest = messages.at(-1)!;
+  const wasPreview = [original.id, ...waiting.map((m) => m.id)].includes(
+    conversation.lastMessage?.id ?? "",
+  );
+  return {
+    conversations: wasPreview
+      ? {
+          ...state.conversations,
+          [id]: { ...conversation, lastMessage: newest, lastTimestamp: newest.timestamp },
+        }
+      : state.conversations,
+    messages: { ...state.messages, [id]: messages },
+  };
+};
+
 const insertOne = (
   state: ConversationState,
   message: ChatMessage,
   options: InsertOptions,
 ): ConversationState => {
+  if (message.replaces) return insertCorrection(state, message, options);
   const id = message.conversationId;
   const { list, added } = mergeMessage(state.messages[id] ?? [], message);
   const counts = added && countsAsUnread(message, options);
-  return {
-    conversations: {
-      ...state.conversations,
-      [id]: updateConversation(state.conversations[id], message, counts),
+  const stored = list.find((m) => isSameMessage(m, message)) ?? message;
+  return absorbCorrections(
+    {
+      conversations: {
+        ...state.conversations,
+        [id]: updateConversation(state.conversations[id], stored, counts),
+      },
+      messages: { ...state.messages, [id]: list.toSorted(byTimestamp) },
     },
-    messages: { ...state.messages, [id]: list.toSorted((a, b) => a.timestamp - b.timestamp) },
-  };
+    stored,
+  );
 };
 
 export const insertMessages = (

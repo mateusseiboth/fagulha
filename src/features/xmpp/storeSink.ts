@@ -3,7 +3,7 @@
  * `/attention` trazendo a janela para frente (mesmo minimizada, como no Dino).
  */
 import { playEffects } from "@features/effects/playEffects";
-import { buildNotificationTarget } from "@core/chat/notificationTarget";
+import { notifyMessage } from "@features/notifications/notifyMessage";
 import { previewOf } from "@core/chat/preview";
 import { bareJid, localOf } from "@core/xmpp/jid";
 import type { ChatMessage } from "@core/xmpp/stanzas/message";
@@ -51,15 +51,15 @@ const notifyIncoming = async (messages: ChatMessage[]) => {
     .filter((m) => !focused || m.conversationId !== activeId)
     .forEach(
       (m) =>
-        void platform.notify(
-          senderLabel(m),
-          previewOf(m.content),
-          buildNotificationTarget({
+        void notifyMessage({
+          sender: senderLabel(m),
+          preview: previewOf(m.content),
+          target: {
             provider: "xmpp",
             id: m.conversationId,
             kind: m.type === "groupchat" ? "group" : "direct",
-          }),
-        ),
+          },
+        }),
     );
 };
 
@@ -72,9 +72,11 @@ export const createStoreSink = (): SessionSink => {
       messages
         .filter((m) => m.direction === "in" && !m.carbon)
         .forEach((m) => chat().setChatState(m.conversationId, "active"));
-      reactToEvents(messages);
-      answerVacation(messages);
-      void notifyIncoming(messages);
+      // Edição só troca o texto na conversa: não avisa, não repete efeito nem resposta de férias.
+      const fresh = messages.filter((m) => !m.replaces);
+      reactToEvents(fresh);
+      answerVacation(fresh);
+      void notifyIncoming(fresh);
     },
     onAlert: (alert) => {
       chat().pushAlert(alert);

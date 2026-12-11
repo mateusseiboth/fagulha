@@ -19,6 +19,7 @@ export const useHistory = (conversationId: string | undefined, kind: Conversatio
         (useChatStore.getState().messages[conversationId] ?? []).flatMap((m) => [
           m.id,
           m.serverId ?? m.id,
+          m.correctionId ?? m.id,
         ]),
       );
       const page = await session.loadOlder({

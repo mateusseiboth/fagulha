@@ -38,6 +38,20 @@ export const useSendMessage = () =>
     },
   });
 
+/** Troca o texto de uma mensagem minha, aqui e em quem recebeu. */
+export const useEditMessage = () =>
+  useMutation({
+    mutationFn: async ({ message, text }: { message: ChatMessage; text: string }) => {
+      const correction = await requireSession().sendMessage({
+        conversationId: message.conversationId,
+        kind: message.type === "groupchat" ? "group" : "direct",
+        content: { kind: "text", text },
+        correct: message,
+      });
+      useChatStore.getState().addMessages([correction]);
+    },
+  });
+
 export const useSendMulticast = () =>
   useMutation({
     mutationFn: (request: {

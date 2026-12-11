@@ -1,9 +1,11 @@
 /**
  * Avisa "li" (XEP-0333) a última mensagem recebida da conversa aberta, só com a janela em foco.
- * Uma vez por mensagem: o marcador "lido" vale para todas as anteriores.
+ * Uma vez por mensagem: o marcador "lido" vale para todas as anteriores. É aqui também que a
+ * conversa aberta deixa de contar como não lida quando a pessoa volta para a janela.
  */
 import { useEffect, useRef } from "react";
 import type { ChatMessage } from "@core/xmpp/stanzas/message";
+import { isWindowFocused } from "@lib/windowFocus";
 import { useChatStore } from "@stores/useChatStore";
 import { getSession } from "@features/xmpp/xmppRuntime";
 
@@ -16,12 +18,14 @@ export const useMarkDisplayed = (conversationId: string) => {
 
   useEffect(() => {
     const mark = () => {
-      if (!last || sent.current === last.id || !document.hasFocus()) return;
+      if (!isWindowFocused()) return;
+      useChatStore.getState().markRead(conversationId);
+      if (!last || sent.current === last.id) return;
       sent.current = last.id;
       void getSession()?.markDisplayed(last);
     };
     mark();
     window.addEventListener("focus", mark);
     return () => window.removeEventListener("focus", mark);
-  }, [last]);
+  }, [conversationId, last]);
 };

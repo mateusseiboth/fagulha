@@ -17,6 +17,8 @@ export const NS = {
   FALLBACK: "urn:xmpp:fallback:0",
   /** Nosso: quem escreveu a mensagem encaminhada. */
   FORWARD_FROM: "urn:fagulha:forward:0",
+  /** XEP-0308: correção (edição) de mensagem. */
+  CORRECTION: "urn:xmpp:message-correct:0",
   CHAT_STATES: "http://jabber.org/protocol/chatstates",
   CHAT_MARKERS: "urn:xmpp:chat-markers:0",
   RECEIPTS: "urn:xmpp:receipts",

@@ -5,7 +5,7 @@
 import { canUseProvider } from "@core/access/privilegedUsers";
 import { useAccountStore } from "@stores/useAccountStore";
 import { shouldNotifyProviderMessage } from "@core/sidecar/providerNotify";
-import { buildNotificationTarget } from "@core/chat/notificationTarget";
+import { notifyMessage as showNotification } from "@features/notifications/notifyMessage";
 import type { PresenceInfo, TypingInfo } from "@core/sidecar/providerPresence";
 import { isMuted } from "@core/sidecar/providerReducer";
 import { SidecarError } from "@core/sidecar/sidecarClient";
@@ -67,11 +67,11 @@ const notifyMessage = async (provider: ExternalProvider, message: SidecarMessage
     chat?.kind === "direct" || !chat
       ? message.senderName
       : `${message.senderName} em ${chat.title}`;
-  void platform.notify(
-    `${title} · ${PROVIDER_LABEL[provider]}`,
-    message.text ?? "Mídia",
-    buildNotificationTarget({ provider, id: message.chatId }),
-  );
+  void showNotification({
+    sender: `${title} · ${PROVIDER_LABEL[provider]}`,
+    preview: message.text ?? "Mídia",
+    target: { provider, id: message.chatId },
+  });
 };
 
 const EVENT_HANDLERS: Record<string, (provider: ExternalProvider, data: unknown) => void> = {

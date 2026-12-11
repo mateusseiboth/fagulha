@@ -6,6 +6,7 @@
  * stanzas ficam nos módulos próprios; aqui só se compõe.
  */
 import { buildForwardFallback } from "@core/chat/forward";
+import { originalIdOf } from "@core/chat/messageEdit";
 import { createStickerPubsub } from "@core/stickers/stickerPubsub";
 import type { Element } from "@xmpp/xml";
 import type { ChatContent } from "@core/chat/chatContent";
@@ -44,6 +45,7 @@ import {
   type AlertMessage,
   type ChatMessage,
   type ForwardRef,
+  type ReplyRef,
   type ChatState,
   type IncomingStanza,
   type Marker,
@@ -113,6 +115,8 @@ export interface SendRequest {
   replyTo?: ChatMessage;
   /** Encaminhada: quem escreveu a original. */
   forwardedFrom?: ForwardRef;
+  /** Edição: a mensagem minha que este conteúdo troca. A resposta citada dela é mantida. */
+  correct?: ChatMessage;
 }
 
 const HISTORY_PAGE_SIZE = 50;
@@ -173,6 +177,12 @@ const isAttention = (content: MessageContent) =>
 /** Na sala vale o id que a sala carimbou; na conversa direta, o id da stanza. */
 const replyIdOf = (message: ChatMessage) =>
   message.type === "groupchat" ? (message.serverId ?? message.id) : message.id;
+
+const replyRefOf = ({ replyTo, correct }: SendRequest): ReplyRef | undefined => {
+  if (correct) return correct.replyTo;
+  if (!replyTo) return undefined;
+  return { id: replyIdOf(replyTo), to: replyTo.from, quote: quoteOf(replyTo.content) };
+};
 
 export const createXmppSession = (options: SessionOptions) => {
   const { connection, sink } = options;
@@ -300,18 +310,23 @@ export const createXmppSession = (options: SessionOptions) => {
       peer: conversationId,
     });
 
-  const buildReply = (replyTo: ChatMessage | undefined) => {
-    if (!replyTo) return undefined;
-    const quote = quoteOf(replyTo.content);
-    const fallback = buildReplyFallback(quote);
-    return { quote, fallback, to: replyTo.from, id: replyIdOf(replyTo) };
+  const buildReply = (request: SendRequest) => {
+    const ref = replyRefOf(request);
+    if (!ref) return undefined;
+    return {
+      ref,
+      to: ref.to ?? request.conversationId,
+      id: ref.id,
+      fallback: ref.quote === undefined ? "" : buildReplyFallback(ref.quote),
+    };
   };
 
   const sendMessage = async (request: SendRequest): Promise<ChatMessage> => {
     const id = newId();
     const type = MESSAGE_TYPE_BY_KIND[request.kind];
     const encrypt = isEncrypted(request.conversationId, request.kind);
-    const reply = buildReply(request.replyTo);
+    const reply = buildReply(request);
+    const replaces = request.correct ? originalIdOf(request.correct) : undefined;
     const forward = request.forwardedFrom;
     const forwardFallback = forward ? buildForwardFallback(forward.name) : "";
     const plain = (reply?.fallback ?? "") + forwardFallback + serializeDinoContent(request.content);
@@ -326,6 +341,7 @@ export const createXmppSession = (options: SessionOptions) => {
         // Buzz para quem não decifra (Spark) vai sem corpo: ele mostraria o texto do evento.
         ...(attention && !encrypt ? {} : { body }),
         attention,
+        ...(replaces ? { replaces } : {}),
         ...(reply
           ? {
               reply: {
@@ -350,7 +366,8 @@ export const createXmppSession = (options: SessionOptions) => {
       timestamp: now(),
       content: request.content,
       encrypted: encrypt,
-      ...(reply ? { replyTo: { id: reply.id, to: reply.to, quote: reply.quote } } : {}),
+      ...(reply ? { replyTo: reply.ref } : {}),
+      ...(replaces ? { replaces } : {}),
       ...(forward ? { forwardedFrom: forward } : {}),
     };
   };

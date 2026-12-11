@@ -43,6 +43,11 @@ export interface ChatMessage {
   archivedAt?: number;
   /** Cópia (XEP-0280) do que outro aparelho meu mandou ou recebeu. */
   carbon?: boolean;
+  /** É uma correção (XEP-0308): id da mensagem que ela troca. */
+  replaces?: string;
+  /** Já corrigida: quando e por qual stanza (o "lido" do contato pode vir com o id da correção). */
+  editedAt?: number;
+  correctionId?: string;
 }
 
 export interface AlertMessage {
@@ -86,12 +91,16 @@ export interface OutgoingMessage {
   forward?: ForwardRef & { fallbackLength: number };
   /** XEP-0224, o "buzz" do Spark. */
   attention?: boolean;
+  /** XEP-0308: id da mensagem que esta corrige. */
+  replaces?: string;
 }
 
 const buildReplyElements = (reply?: OutgoingMessage["reply"]) => {
   if (!reply) return [];
+  const reference = xml("reply", { xmlns: NS.REPLY, to: reply.to, id: reply.id });
+  if (reply.fallbackLength === 0) return [reference];
   return [
-    xml("reply", { xmlns: NS.REPLY, to: reply.to, id: reply.id }),
+    reference,
     xml(
       "fallback",
       { xmlns: NS.FALLBACK, for: NS.REPLY },
@@ -121,12 +130,14 @@ export const buildOutgoingMessage = ({
   reply,
   forward,
   attention,
+  replaces,
 }: OutgoingMessage) =>
   xml(
     "message",
     { id, to, type },
     body === undefined ? undefined : xml("body", {}, body),
     attention ? xml("attention", { xmlns: NS.ATTENTION }) : undefined,
+    replaces ? xml("replace", { xmlns: NS.CORRECTION, id: replaces }) : undefined,
     xml("origin-id", { xmlns: NS.SID, id }),
     xml("markable", { xmlns: NS.CHAT_MARKERS }),
     xml("request", { xmlns: NS.RECEIPTS }),
@@ -270,6 +281,7 @@ const readChatMessage = async (
   const from = el.attrs.from ?? ctx.me;
   const replyTo = readReply(el, decoded.quote);
   const forwardedFrom = readForward(el);
+  const replaces = el.getChild("replace", NS.CORRECTION)?.attrs.id;
   const serverId = envelope.serverId ?? readServerId(el, conversationId, type);
 
   const message: ChatMessage = {
@@ -288,6 +300,7 @@ const readChatMessage = async (
     encrypted: decoded.encrypted,
     ...(replyTo ? { replyTo } : {}),
     ...(forwardedFrom ? { forwardedFrom } : {}),
+    ...(replaces ? { replaces } : {}),
     ...(envelope.carbon ? { carbon: true } : {}),
     ...(envelope.archivedAt ? { archivedAt: envelope.archivedAt } : {}),
   };

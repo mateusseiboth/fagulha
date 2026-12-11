@@ -7,6 +7,8 @@ import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { desktopOsOf, type DesktopOs } from "@core/chat/notificationText";
+import { drawBadgeIcon } from "@lib/badgeIcon";
 import type { Theme } from "@core/theme/theme";
 import { acceptsDrop, DROP_ZONE_ATTRIBUTE } from "@core/transfer/dropZone";
 import { fileNameOf, mimeByName } from "@core/transfer/mimeByName";
@@ -82,6 +84,7 @@ const zoneAt = ({ x, y }: { x: number; y: number }) => {
 
 export interface Platform {
   readonly name: "tauri" | "browser";
+  readonly os: DesktopOs;
   getIdleSeconds(): Promise<number | undefined>;
   savePassword(account: string, password: string): Promise<void>;
   loadPassword(account: string): Promise<string | undefined>;
@@ -90,6 +93,8 @@ export interface Platform {
   notify(title: string, body: string, target?: string): Promise<void>;
   onNotificationClick(handler: (target: string) => void): void;
   bringToFront(): Promise<void>;
+  /** Número no ícone da barra de tarefas (só Windows). Sem texto: tira. */
+  setUnreadBadge(label?: string): Promise<void>;
   /** Barra de título da janela no mesmo tema da interface. */
   setWindowTheme(theme: Theme): Promise<void>;
   isFocused(): Promise<boolean>;
@@ -127,8 +132,17 @@ export interface Platform {
   saveAs(path: string, name: string): Promise<boolean>;
 }
 
+const currentOs = desktopOsOf(navigator.userAgent);
+
+const BADGE_BY_OS: Record<DesktopOs, (label?: string) => Promise<void>> = {
+  windows: async (label) =>
+    invoke("set_unread_badge", { icon: label ? await drawBadgeIcon(label) : null }),
+  linux: async () => {},
+};
+
 const createTauriPlatform = (): Platform => ({
   name: "tauri",
+  os: currentOs,
   getIdleSeconds: async () => (await invoke<number | null>("get_idle_seconds")) ?? undefined,
   savePassword: (account, password) => invoke("save_password", { account, password }),
   loadPassword: async (account) =>
@@ -141,6 +155,7 @@ const createTauriPlatform = (): Platform => ({
   // Windows: truque do AttachThreadInput no Rust (o SetForegroundWindow comum é bloqueado).
   // Linux (Wayland): o GNOME só deixa pedir atenção; o Rust faz o melhor possível.
   bringToFront: () => invoke("bring_to_front"),
+  setUnreadBadge: (label) => BADGE_BY_OS[currentOs](label),
   setWindowTheme: (theme) => getCurrentWindow().setTheme(theme),
   isFocused: () => getCurrentWindow().isFocused(),
   onQuitRequested: (handler) =>
@@ -208,6 +223,7 @@ const createBrowserPlatform = (): Platform => {
 
   return {
     name: "browser",
+    os: currentOs,
     getIdleSeconds: async () => Math.floor((Date.now() - lastActivity) / 1000),
     savePassword: async () => {},
     loadPassword: async () => undefined,
@@ -225,6 +241,7 @@ const createBrowserPlatform = (): Platform => {
         handler((event as CustomEvent<string>).detail),
       ),
     bringToFront: async () => window.focus(),
+    setUnreadBadge: async () => {},
     setWindowTheme: async () => {},
     isFocused: async () => document.hasFocus(),
     onQuitRequested: (handler) => window.addEventListener("pagehide", () => void handler()),
