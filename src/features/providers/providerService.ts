@@ -2,6 +2,7 @@
  * WhatsApp e Telegram: sobe o sidecar, liga os eventos à store e expõe as ações da tela.
  * Nada aqui toca o XMPP: são mundos separados, só dividem a janela.
  */
+import { buildNotificationTarget } from "@core/chat/notificationTarget";
 import type { PresenceInfo, TypingInfo } from "@core/sidecar/providerPresence";
 import { isMuted } from "@core/sidecar/providerReducer";
 import { SidecarError } from "@core/sidecar/sidecarClient";
@@ -62,7 +63,11 @@ const notifyMessage = async (provider: ExternalProvider, message: SidecarMessage
     chat?.kind === "direct" || !chat
       ? message.senderName
       : `${message.senderName} em ${chat.title}`;
-  void platform.notify(`${title} · ${PROVIDER_LABEL[provider]}`, message.text ?? "Mídia");
+  void platform.notify(
+    `${title} · ${PROVIDER_LABEL[provider]}`,
+    message.text ?? "Mídia",
+    buildNotificationTarget({ provider, id: message.chatId }),
+  );
 };
 
 const EVENT_HANDLERS: Record<string, (provider: ExternalProvider, data: unknown) => void> = {

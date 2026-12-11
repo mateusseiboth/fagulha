@@ -2,6 +2,7 @@
  * Liga a sessão às stores e aos efeitos colaterais de quem recebe: notificação, efeito visual e
  * `/attention` trazendo a janela para frente (mesmo minimizada, como no Dino).
  */
+import { buildNotificationTarget } from "@core/chat/notificationTarget";
 import { previewOf } from "@core/chat/preview";
 import type { DinoEvent } from "@core/dino/dinoContent";
 import { bareJid, localOf } from "@core/xmpp/jid";
@@ -48,7 +49,18 @@ const notifyIncoming = async (messages: ChatMessage[]) => {
   const activeId = useChatStore.getState().activeId;
   fresh
     .filter((m) => !focused || m.conversationId !== activeId)
-    .forEach((m) => void platform.notify(senderLabel(m), previewOf(m.content)));
+    .forEach(
+      (m) =>
+        void platform.notify(
+          senderLabel(m),
+          previewOf(m.content),
+          buildNotificationTarget({
+            provider: "xmpp",
+            id: m.conversationId,
+            kind: m.type === "groupchat" ? "group" : "direct",
+          }),
+        ),
+    );
 };
 
 export const createStoreSink = (): SessionSink => {

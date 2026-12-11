@@ -6,6 +6,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "@features/shell/App";
 import { useChatStore } from "@stores/useChatStore";
 import { disconnectXmpp, getSession } from "@features/xmpp/xmppRuntime";
+import "@features/notifications/openFromNotification";
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { refetchOnWindowFocus: false, retry: 1 } },

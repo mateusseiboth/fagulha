@@ -3,6 +3,7 @@ mod credentials;
 mod downloads;
 mod dropped_files;
 mod file_access;
+mod notifications;
 mod open_with;
 mod idle;
 mod tray;
@@ -51,6 +52,7 @@ pub fn run() {
             credentials::delete_password,
             exit_app,
             bring_to_front::bring_to_front,
+            notifications::notify_message,
             downloads::save_download,
             downloads::write_temp_file,
             dropped_files::read_dropped_file,

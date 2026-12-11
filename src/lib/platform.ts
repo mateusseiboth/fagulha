@@ -10,13 +10,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { fileNameOf, mimeByName } from "@core/transfer/mimeByName";
 import { save } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import {
-  isPermissionGranted,
-  requestPermission,
-  sendNotification,
-} from "@tauri-apps/plugin-notification";
-
 const QUIT_EVENT = "fagulha://quit";
+const NOTIFICATION_CLICK_EVENT = "fagulha://notification-clicked";
 
 /**
  * Bytes do arquivo solto. O Rust só libera o caminho quando recebe o evento de soltar; se a página
@@ -46,7 +41,9 @@ export interface Platform {
   savePassword(account: string, password: string): Promise<void>;
   loadPassword(account: string): Promise<string | undefined>;
   deletePassword(account: string): Promise<void>;
-  notify(title: string, body: string): Promise<void>;
+  /** `target` volta em `onNotificationClick` quando a pessoa clica (ver `@core/chat/notificationTarget`). */
+  notify(title: string, body: string, target?: string): Promise<void>;
+  onNotificationClick(handler: (target: string) => void): void;
   bringToFront(): Promise<void>;
   isFocused(): Promise<boolean>;
   /** Chamado quando o usuário pede para sair (menu da bandeja). */
@@ -88,11 +85,10 @@ const createTauriPlatform = (): Platform => ({
   loadPassword: async (account) =>
     (await invoke<string | null>("load_password", { account })) ?? undefined,
   deletePassword: (account) => invoke("delete_password", { account }),
-  notify: async (title, body) => {
-    const granted = (await isPermissionGranted()) || (await requestPermission()) === "granted";
-    if (!granted) return;
-    sendNotification({ title, body });
-  },
+  // Notificação pelo Rust: a do plugin do Tauri não avisa o clique (no Windows clicar não fazia nada).
+  notify: (title, body, target = "") => invoke("notify_message", { title, body, target }),
+  onNotificationClick: (handler) =>
+    void listen<string>(NOTIFICATION_CLICK_EVENT, (event) => handler(event.payload)),
   // Windows: truque do AttachThreadInput no Rust (o SetForegroundWindow comum é bloqueado).
   // Linux (Wayland): o GNOME só deixa pedir atenção; o Rust faz o melhor possível.
   bringToFront: () => invoke("bring_to_front"),
@@ -162,10 +158,18 @@ const createBrowserPlatform = (): Platform => {
     savePassword: async () => {},
     loadPassword: async () => undefined,
     deletePassword: async () => {},
-    notify: async (title, body) => {
+    notify: async (title, body, target = "") => {
       if (!("Notification" in window) || Notification.permission !== "granted") return;
-      new Notification(title, { body });
+      const notification = new Notification(title, { body });
+      notification.onclick = () => {
+        window.focus();
+        window.dispatchEvent(new CustomEvent(NOTIFICATION_CLICK_EVENT, { detail: target }));
+      };
     },
+    onNotificationClick: (handler) =>
+      window.addEventListener(NOTIFICATION_CLICK_EVENT, (event) =>
+        handler((event as CustomEvent<string>).detail),
+      ),
     bringToFront: async () => window.focus(),
     isFocused: async () => document.hasFocus(),
     onQuitRequested: (handler) => window.addEventListener("pagehide", () => void handler()),

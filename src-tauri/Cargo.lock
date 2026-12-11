@@ -1062,6 +1062,7 @@ name = "fagulha"
 version = "0.1.0"
 dependencies = [
  "keyring",
+ "notify-rust",
  "percent-encoding",
  "serde",
  "serde_json",
@@ -1072,6 +1073,7 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-shell",
  "tauri-plugin-single-instance",
+ "tauri-winrt-notification",
  "windows-sys 0.59.0",
  "zbus 5.19.0",
 ]
