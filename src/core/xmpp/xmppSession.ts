@@ -468,7 +468,16 @@ export const createXmppSession = (options: SessionOptions) => {
   const markDisplayed = (message: ChatMessage) =>
     connection.send(buildDisplayedMarker(message.conversationId, replyIdOf(message), message.type));
 
+  /** Tráfego mínimo para o servidor não derrubar a conexão ociosa (o Openfire corta em 300 s). */
+  const ping = async () => {
+    const domain = connection.me.split("@")[1] ?? connection.me;
+    await connection.request(
+      xml("iq", { type: "get", to: domain }, xml("ping", { xmlns: "urn:xmpp:ping" })),
+    );
+  };
+
   return {
+    ping,
     start,
     handleStanza,
     sendMessage,

@@ -15,6 +15,15 @@ import { usePresenceStore } from "@stores/usePresenceStore";
 import { createStoreSink } from "@features/xmpp/storeSink";
 import { platform } from "@lib/platform";
 
+/** Bem abaixo dos 300 s em que o Openfire corta conexão sem tráfego. */
+const KEEPALIVE_MS = 60_000;
+let keepalive: number | undefined;
+
+const startKeepalive = (session: XmppSession) => {
+  window.clearInterval(keepalive);
+  keepalive = window.setInterval(() => void session.ping().catch(() => undefined), KEEPALIVE_MS);
+};
+
 type Runtime = { entity: ReturnType<typeof createXmppClient>["entity"]; session: XmppSession };
 
 let runtime: Runtime | undefined;
@@ -82,6 +91,7 @@ export const connectXmpp = async (account: XmppAccount & { nick: string }) => {
       useAccountStore.getState().setStatus(mapped);
   });
   entity.on("online", () => {
+    startKeepalive(session);
     useAccountStore.getState().setMe(connection.me);
     void session
       .start(currentPresence())
@@ -104,6 +114,7 @@ export const connectXmpp = async (account: XmppAccount & { nick: string }) => {
 export const disconnectXmpp = async () => {
   const current = runtime;
   runtime = undefined;
+  window.clearInterval(keepalive);
   if (!current) return;
   current.entity.removeAllListeners();
   await current.entity.stop().catch(() => undefined);

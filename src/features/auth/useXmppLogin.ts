@@ -46,6 +46,7 @@ export const useLogout = () =>
       const saved = useAccountStore.getState().saved;
       await disconnectXmpp();
       useChatStore.getState().reset();
+      useAccountStore.getState().setMe(undefined);
       if (forget) await platform.deletePassword(accountKey(saved));
     },
   });

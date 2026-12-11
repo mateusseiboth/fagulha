@@ -1,7 +1,8 @@
 import { Loader2 } from "lucide-react";
 import { useEffect } from "react";
 import { Logo } from "@components/ui/Logo";
-import { useAccountStore, type ConnectionStatus } from "@stores/useAccountStore";
+import { shouldShowShell } from "@core/chat/shellVisibility";
+import { useAccountStore } from "@stores/useAccountStore";
 import { LoginScreen } from "@features/auth/LoginScreen";
 import { useAutoLogin } from "@features/auth/useXmppLogin";
 import { AppShell } from "@features/shell/AppShell";
@@ -13,17 +14,15 @@ const Splash = () => (
   </div>
 );
 
-/** Depois do primeiro login a casca fica de pé: queda de rede mostra "reconectando", não a tela de login. */
-const SHELL_STATUSES = new Set<ConnectionStatus>(["online", "reconnecting"]);
-
 export const App = () => {
   const status = useAccountStore((s) => s.status);
+  const me = useAccountStore((s) => s.me);
   const autoLogin = useAutoLogin();
   const { mutate } = autoLogin;
 
   useEffect(() => mutate(), [mutate]);
 
   if (autoLogin.isPending) return <Splash />;
-  if (SHELL_STATUSES.has(status)) return <AppShell />;
+  if (shouldShowShell({ status, ...(me ? { me } : {}) })) return <AppShell />;
   return <LoginScreen />;
 };

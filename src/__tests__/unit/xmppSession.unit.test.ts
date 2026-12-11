@@ -466,3 +466,13 @@ describe("loadOlder pula rajada por tempo", () => {
     expect(resultado.messages.map((m) => m.id)).toContain("antiga");
   });
 });
+
+describe("ping", () => {
+  test("ping XEP-0199 para o domínio: o Openfire derruba conexão sem tráfego em 300 s", async () => {
+    const { session, requests } = makeSession({});
+    await session.ping();
+    const ping = requests.at(-1);
+    expect(ping?.attrs).toMatchObject({ type: "get", to: "example.com" });
+    expect(ping?.getChild("ping", "urn:xmpp:ping")).toBeDefined();
+  });
+});
