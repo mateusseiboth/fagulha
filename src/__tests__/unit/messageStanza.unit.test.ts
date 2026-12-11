@@ -195,7 +195,8 @@ describe("parseIncomingMessage", () => {
     );
     expect(await parseIncomingMessage(el, { me: EU })).toEqual({
       kind: "marker",
-      from: "ana@q",
+      conversationId: "ana@q",
+      mine: false,
       id: "m1",
       marker: "displayed",
     });
@@ -233,5 +234,50 @@ describe("buzz do Spark (XEP-0224)", () => {
     const el = buildOutgoingMessage({ id: "a1", to: "bia@q", type: "chat", attention: true });
     expect(el.getChild("attention", "urn:xmpp:attention:0")).toBeDefined();
     expect(el.getChild("body")).toBeUndefined();
+  });
+});
+
+describe("confirmações", () => {
+  test("recibo do Spark (XEP-0184) conta como entregue", async () => {
+    const el = parse(
+      `<message from="bia@q/Spark" id="r"><received xmlns="urn:xmpp:receipts" id="m7"/></message>`,
+    );
+    expect(await parseIncomingMessage(el, { me: EU })).toEqual({
+      kind: "marker",
+      conversationId: "bia@q",
+      mine: false,
+      id: "m7",
+      marker: "received",
+    });
+  });
+
+  test("li pelo Dino em outro aparelho: o carbon do meu marcador marca a conversa como lida aqui", async () => {
+    const el = parse(
+      `<message from="${EU}" to="${EU}/fag"><sent xmlns="urn:xmpp:carbons:2"><forwarded xmlns="urn:xmpp:forward:0">` +
+        `<message xmlns="jabber:client" from="${EU}/dino" to="ana@q/d" type="chat"><displayed xmlns="urn:xmpp:chat-markers:0" id="x9"/></message>` +
+        `</forwarded></sent></message>`,
+    );
+    expect(await parseIncomingMessage(el, { me: EU })).toEqual({
+      kind: "marker",
+      conversationId: "ana@q",
+      mine: true,
+      id: "x9",
+      marker: "displayed",
+    });
+  });
+
+  test("marcador que o contato mandou para o meu outro aparelho também vale aqui", async () => {
+    const el = parse(
+      `<message from="${EU}" to="${EU}/fag"><received xmlns="urn:xmpp:carbons:2"><forwarded xmlns="urn:xmpp:forward:0">` +
+        `<message xmlns="jabber:client" from="ana@q/d" to="${EU}/dino" type="chat"><displayed xmlns="urn:xmpp:chat-markers:0" id="x8"/></message>` +
+        `</forwarded></received></message>`,
+    );
+    expect(await parseIncomingMessage(el, { me: EU })).toEqual({
+      kind: "marker",
+      conversationId: "ana@q",
+      mine: false,
+      id: "x8",
+      marker: "displayed",
+    });
   });
 });

@@ -8,6 +8,7 @@ import { applyContactPresence, findClientsOf, type PresenceMap } from "@core/cha
 import {
   ensureConversation,
   insertMessages,
+  compactForStorage,
   markConversationRead,
   type ConversationState,
 } from "@core/chat/conversationReducer";
@@ -16,7 +17,8 @@ import type {
   ConversationKind,
   LockSetting,
 } from "@core/encryption/encryptionPolicy";
-import type { AlertMessage, ChatMessage, ChatState } from "@core/xmpp/stanzas/message";
+import type { AlertMessage, ChatMessage, ChatState, Marker } from "@core/xmpp/stanzas/message";
+import { applyMarker, type MarkerState } from "@core/chat/messageStatus";
 import type { RoomBookmark } from "@core/xmpp/stanzas/muc";
 import type { ContactShow, IncomingPresence } from "@core/xmpp/stanzas/presence";
 import type { RosterContact } from "@core/xmpp/stanzas/roster";
@@ -39,6 +41,7 @@ interface ChatStore extends ConversationState {
   alerts: AlertMessage[];
   replyTo?: ChatMessage;
   historyComplete: Record<string, boolean>;
+  markers: MarkerState;
 
   addMessages(messages: ChatMessage[], options?: { fromHistory?: boolean }): void;
   openConversation(id: string, kind: ConversationKind): void;
@@ -52,6 +55,12 @@ interface ChatStore extends ConversationState {
   setLock(conversationId: string, lock: LockSetting): void;
   setReplyTo(message: ChatMessage | undefined): void;
   setHistoryComplete(conversationId: string, complete: boolean): void;
+  applyIncomingMarker(marker: {
+    conversationId: string;
+    mine: boolean;
+    id: string;
+    marker: Marker;
+  }): void;
   clientsOf(jid: string): ClientFamily[];
   lockOf(conversationId: string): LockSetting;
   reset(): void;
@@ -69,6 +78,7 @@ const EMPTY = {
   alerts: [],
   replyTo: undefined,
   historyComplete: {},
+  markers: {},
 };
 
 type PresenceApplier = (state: ChatStore, presence: IncomingPresence) => Partial<ChatStore>;
@@ -127,12 +137,24 @@ export const useChatStore = create<ChatStore>()(
       setHistoryComplete: (conversationId, complete) =>
         set((s) => ({ historyComplete: { ...s.historyComplete, [conversationId]: complete } })),
       clientsOf: (jid) => findClientsOf(get().presences, jid, get().lastKnownClients),
+      // Marcador MEU (li em outro aparelho) zera as não lidas; o do contato atualiza ✓/✓✓.
+      applyIncomingMarker: (marker) =>
+        set((s) =>
+          marker.mine
+            ? markConversationRead(s, marker.conversationId)
+            : { markers: applyMarker(s.markers, marker, s.messages[marker.conversationId]) },
+        ),
       lockOf: (conversationId) => get().locks[conversationId] ?? "auto",
       reset: () => set(EMPTY),
     }),
     {
       name: "fagulha.chat",
-      partialize: (s) => ({ locks: s.locks, lastKnownClients: s.lastKnownClients }),
+      // A lista lateral fica guardada para abrir já preenchida (compactada: figurinha pesa demais).
+      partialize: (s) => ({
+        locks: s.locks,
+        lastKnownClients: s.lastKnownClients,
+        conversations: compactForStorage(s.conversations),
+      }),
     },
   ),
 );

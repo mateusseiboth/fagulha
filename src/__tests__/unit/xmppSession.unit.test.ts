@@ -278,3 +278,97 @@ describe("foto de perfil", () => {
     ).toBe("hash-novo");
   });
 });
+
+describe("confirmações automáticas", () => {
+  const recebida = (extra: string) =>
+    parse(
+      `<message from="ana@q/dino" to="${EU}/fag" type="chat" id="m5"><body>oi</body>${extra}</message>`,
+    );
+
+  test("mensagem marcável recebe o 'recebido' do chat marker", async () => {
+    const { session, sent } = makeSession({});
+    await session.handleStanza(recebida(`<markable xmlns="urn:xmpp:chat-markers:0"/>`));
+    const marker = sent.find((el) => el.getChild("received", "urn:xmpp:chat-markers:0"));
+    expect(marker?.attrs.to).toBe("ana@q/dino");
+    expect(marker?.getChild("received", "urn:xmpp:chat-markers:0")?.attrs.id).toBe("m5");
+  });
+
+  test("pedido de recibo (Spark) recebe o recibo XEP-0184", async () => {
+    const { session, sent } = makeSession({});
+    await session.handleStanza(recebida(`<request xmlns="urn:xmpp:receipts"/>`));
+    expect(
+      sent
+        .find((el) => el.getChild("received", "urn:xmpp:receipts"))
+        ?.getChild("received", "urn:xmpp:receipts")?.attrs.id,
+    ).toBe("m5");
+  });
+
+  test("carbon não gera confirmação (quem recebeu de verdade é o outro aparelho)", async () => {
+    const { session, sent } = makeSession({});
+    await session.handleStanza(
+      parse(
+        `<message from="${EU}" to="${EU}/fag"><received xmlns="urn:xmpp:carbons:2"><forwarded xmlns="urn:xmpp:forward:0">` +
+          `<message xmlns="jabber:client" from="ana@q/d" to="${EU}/dino" type="chat" id="c1"><body>oi</body><markable xmlns="urn:xmpp:chat-markers:0"/><request xmlns="urn:xmpp:receipts"/></message></forwarded></received></message>`,
+      ),
+    );
+    expect(sent).toHaveLength(0);
+  });
+});
+
+describe("loadRecentMessages", () => {
+  test("lê o arquivo inteiro (sem filtro de contato) de trás para frente, várias páginas", async () => {
+    let pagina = 0;
+    const consultas: Element[] = [];
+    const { connection } = makeConnection(async (el) => {
+      if (childNs(el) !== NS.MAM) return undefined;
+      consultas.push(el);
+      pagina += 1;
+      return parse(
+        `<iq type="result"><fin xmlns="${NS.MAM}" complete="${pagina === 2}"><set xmlns="${NS.RSM}"><first>p${pagina}</first></set></fin></iq>`,
+      );
+    });
+    const { session } = makeSession({ connection });
+    await session.loadRecentMessages({ pages: 5 });
+
+    expect(consultas).toHaveLength(2);
+    const campos = consultas[0]
+      ?.getChild("query", NS.MAM)
+      ?.getChild("x", "jabber:x:data")
+      ?.getChildren("field")
+      .map((f) => f.attrs.var);
+    expect(campos).toEqual(["FORM_TYPE"]);
+    expect(
+      consultas[1]?.getChild("query", NS.MAM)?.getChild("set", NS.RSM)?.getChildText("before"),
+    ).toBe("p1");
+  });
+});
+
+describe("loadLastMessages", () => {
+  test("uma consulta de 1 mensagem por contato, com o filtro do contato", async () => {
+    const consultas: Element[] = [];
+    const { connection } = makeConnection(async (el) => {
+      if (childNs(el) !== NS.MAM) return undefined;
+      consultas.push(el);
+      return parse(`<iq type="result"><fin xmlns="${NS.MAM}" complete="true"/></iq>`);
+    });
+    const { session } = makeSession({ connection });
+    await session.loadLastMessages(["ana@q", "bia@q", "caio@q"]);
+
+    const resumo = consultas.map((c) => {
+      const query = c.getChild("query", NS.MAM);
+      const withField = query
+        ?.getChild("x", "jabber:x:data")
+        ?.getChildren("field")
+        .find((f) => f.attrs.var === "with");
+      return [
+        withField?.getChildText("value"),
+        query?.getChild("set", NS.RSM)?.getChildText("max"),
+      ];
+    });
+    expect(resumo).toEqual([
+      ["ana@q", "1"],
+      ["bia@q", "1"],
+      ["caio@q", "1"],
+    ]);
+  });
+});

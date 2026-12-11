@@ -6,6 +6,7 @@ import { useChatStore } from "@stores/useChatStore";
 import { ChatHeader } from "@features/chat/ChatHeader";
 import { Composer } from "@features/chat/Composer";
 import { MessageList } from "@features/chat/MessageList";
+import { useMarkDisplayed } from "@features/chat/useMarkDisplayed";
 
 const EmptyChat = () => (
   <div className="flex flex-1 flex-col items-center justify-center gap-4 text-center">
@@ -64,6 +65,7 @@ export const ChatPane = () => {
   const activeId = useChatStore((s) => s.activeId);
   const kind = useChatStore((s) => (s.activeId ? s.conversations[s.activeId]?.kind : undefined));
   const { dragging, handlers } = useFileDrop(activeId);
+  useMarkDisplayed(activeId ?? "");
 
   if (!activeId || !kind) return <EmptyChat />;
 

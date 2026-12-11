@@ -31,6 +31,19 @@ const XMPP_STATUS: Record<string, ConnectionStatus> = {
 
 export const getSession = () => runtime?.session;
 
+/** Páginas recentes do arquivo inteiro: pega quem conversou comigo e não está no roster. */
+const RECENT_PAGES = 2;
+
+/** Monta a lista lateral como o Dino: última mensagem de cada contato + o que foi recente. */
+const syncRecentConversations = async (session: XmppSession) => {
+  const contacts = useChatStore.getState().roster.map((c) => c.jid);
+  const [recent, last] = await Promise.all([
+    session.loadRecentMessages({ pages: RECENT_PAGES }),
+    session.loadLastMessages(contacts),
+  ]);
+  useChatStore.getState().addMessages([...last, ...recent], { fromHistory: true });
+};
+
 const currentPresence = () => {
   const presence = resolvePresence({
     manual: usePresenceStore.getState().manual,
@@ -72,6 +85,7 @@ export const connectXmpp = async (account: XmppAccount & { nick: string }) => {
     useAccountStore.getState().setMe(connection.me);
     void session
       .start(currentPresence())
+      .then(() => syncRecentConversations(session))
       .catch((e: unknown) => console.error("[XMPP] início da sessão", e));
   });
   entity.on("error", (error) => console.error("[XMPP]", error));
@@ -93,8 +107,8 @@ export const disconnectXmpp = async () => {
   if (!current) return;
   current.entity.removeAllListeners();
   await current.entity.stop().catch(() => undefined);
+  // Não limpa a store: fechar o app também passa aqui, e a lista lateral precisa sobreviver.
   useAccountStore.getState().setStatus("offline");
-  useChatStore.getState().reset();
 };
 
 // Sair do app fecha o stream de verdade: sem isso o Openfire guarda uma sessão fantasma.

@@ -9,6 +9,7 @@ import {
   markConversationRead,
   sortConversations,
   type ConversationState,
+  compactForStorage,
 } from "@core/chat/conversationReducer";
 
 const msg = (over: Partial<ChatMessage>): ChatMessage => ({
@@ -85,5 +86,26 @@ describe("markConversationRead e sortConversations", () => {
     );
     expect(sortConversations(s.conversations).map((c) => c.id)).toEqual(["b@q", "a@q"]);
     expect(markConversationRead(s, "a@q").conversations["a@q"]?.unread).toBe(0);
+  });
+});
+
+describe("compactForStorage", () => {
+  test("figurinha inline não vai inteira para o armazenamento local, só o que a prévia usa", () => {
+    const s = insertMessages(
+      vazio,
+      [
+        msg({
+          id: "1",
+          content: {
+            kind: "sticker",
+            sticker: { source: "inline", mime: "image/png", data: "A".repeat(500_000) },
+          },
+        }),
+      ],
+      { activeId: undefined },
+    );
+    const compacto = compactForStorage(s.conversations);
+    expect(JSON.stringify(compacto).length).toBeLessThan(1000);
+    expect(compacto["ana@q"]?.lastMessage?.content.kind).toBe("sticker");
   });
 });

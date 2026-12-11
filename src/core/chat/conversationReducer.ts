@@ -108,3 +108,21 @@ export const ensureConversation = (
 
 export const sortConversations = (conversations: Record<string, Conversation>) =>
   Object.values(conversations).toSorted((a, b) => b.lastTimestamp - a.lastTimestamp);
+
+/** Placeholder leve no lugar do conteúdo pesado: a prévia só precisa saber o tipo. */
+const LIGHT_STICKER = { kind: "sticker", sticker: { source: "url", hash: "", url: "" } } as const;
+
+const lightContent = (message: ChatMessage): ChatMessage =>
+  message.content.kind === "sticker" ? { ...message, content: LIGHT_STICKER } : message;
+
+/**
+ * Lista lateral para guardar no computador. Figurinha inline tem centenas de KB e o
+ * localStorage tem 5 MB: guarda só o que a prévia mostra.
+ */
+export const compactForStorage = (conversations: Record<string, Conversation>) =>
+  Object.fromEntries(
+    Object.entries(conversations).map(([id, c]) => [
+      id,
+      c.lastMessage ? { ...c, lastMessage: lightContent(c.lastMessage) } : c,
+    ]),
+  );

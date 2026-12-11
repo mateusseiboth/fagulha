@@ -56,6 +56,10 @@ export const createStoreSink = (): SessionSink => {
   return {
     onMessages: (messages) => {
       chat().addMessages(messages);
+      // Mensagem chegou: o "digitando" daquele contato acabou (nem todo cliente manda "paused").
+      messages
+        .filter((m) => m.direction === "in" && !m.carbon)
+        .forEach((m) => chat().setChatState(m.conversationId, "active"));
       reactToEvents(messages);
       answerVacation(messages);
       void notifyIncoming(messages);
@@ -65,7 +69,7 @@ export const createStoreSink = (): SessionSink => {
       void platform.notify(alert.subject ?? "Alerta", alert.text);
     },
     onChatState: (from, state) => chat().setChatState(from, state),
-    onMarker: () => {},
+    onMarker: (marker) => chat().applyIncomingMarker(marker),
     onPresence: (presence) => {
       chat().applyPresence(presence);
       if (presence.kind === "presence") void onPhotoHash(presence.jid, presence.photoHash);

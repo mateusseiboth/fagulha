@@ -32,6 +32,8 @@ import {
 import {
   buildChatState,
   buildDisplayedMarker,
+  buildReceipt,
+  buildReceivedMarker,
   buildMulticastMessage,
   buildOutgoingMessage,
   buildReplyFallback,
@@ -72,7 +74,7 @@ export interface SessionSink extends FileTransferSink {
   onMessages(messages: ChatMessage[]): void;
   onAlert(alert: AlertMessage): void;
   onChatState(from: string, state: ChatState): void;
-  onMarker(from: string, id: string, marker: Marker): void;
+  onMarker(marker: { conversationId: string; mine: boolean; id: string; marker: Marker }): void;
   onPresence(presence: IncomingPresence): void;
   onRoster(contacts: RosterContact[]): void;
   onBookmarks(bookmarks: RoomBookmark[]): void;
@@ -104,6 +106,9 @@ export interface SendRequest {
 }
 
 const HISTORY_PAGE_SIZE = 50;
+
+/** Consultas ao arquivo ao mesmo tempo quando monta a lista lateral (33 contatos = 9 rodadas). */
+const LAST_MESSAGE_PARALLEL = 4;
 
 const MESSAGE_TYPE_BY_KIND: Record<ConversationKind, MessageType> = {
   direct: "chat",
@@ -162,14 +167,34 @@ export const createXmppSession = (options: SessionOptions) => {
     },
     alert: (s) => sink.onAlert(s.alert),
     chatState: (s) => sink.onChatState(s.from, s.state),
-    marker: (s) => sink.onMarker(s.from, s.id, s.marker),
+    marker: ({ kind: _kind, ...marker }) => sink.onMarker(marker),
     error: (s) => sink.onDeliveryError(s.id, s.from, s.condition),
     ignored: () => {},
+  };
+
+  /**
+   * "Chegou" para quem pediu: chat marker (Dino) e/ou recibo XEP-0184 (Spark). Só para o que
+   * chegou de verdade NESTA sessão: carbon e histórico já foram confirmados pelo outro aparelho.
+   */
+  const acknowledge = async (el: Element, parsed: IncomingStanza) => {
+    if (parsed.kind !== "message" || parsed.queryId || parsed.message.carbon) return;
+    if (
+      parsed.message.direction !== "in" ||
+      parsed.message.type !== "chat" ||
+      !el.attrs.from ||
+      !el.attrs.id
+    )
+      return;
+    if (el.getChild("markable", NS.CHAT_MARKERS))
+      await connection.send(buildReceivedMarker(el.attrs.from, el.attrs.id));
+    if (el.getChild("request", NS.RECEIPTS))
+      await connection.send(buildReceipt(el.attrs.from, el.attrs.id));
   };
 
   const handleMessage = async (el: Element) => {
     const parsed = await parseIncomingMessage(el, parseContext);
     (INCOMING_HANDLERS[parsed.kind] as (s: IncomingStanza) => void)(parsed);
+    await acknowledge(el, parsed);
   };
 
   const STANZA_HANDLERS: Record<string, (el: Element) => Promise<void> | void> = {
@@ -288,7 +313,42 @@ export const createXmppSession = (options: SessionOptions) => {
     };
   };
 
-  const loadHistory = async ({
+  /** Uma página do arquivo do servidor (MAM). Sem `with` nem `room`, é o meu arquivo inteiro. */
+  const queryArchive = async (
+    target: { with?: string; room?: string },
+    before?: string,
+    max = HISTORY_PAGE_SIZE,
+  ) => {
+    const queryId = newId();
+    const collected: ChatMessage[] = [];
+    historyCollectors.set(queryId, collected);
+    try {
+      const query = buildMamQuery({ queryId, ...target, max, ...(before ? { before } : {}) });
+      const fin = parseMamFin(await connection.request(query));
+      return { ...fin, messages: collected.toSorted((a, b) => a.timestamp - b.timestamp) };
+    } finally {
+      historyCollectors.delete(queryId);
+    }
+  };
+
+  /**
+   * Última mensagem de cada contato: é o que monta a lista lateral de verdade. Ler só as N mais
+   * recentes do arquivo inteiro traz uma conversa só quando ela foi movimentada no dia.
+   */
+  const loadLastMessages = async (jids: readonly string[], parallel = LAST_MESSAGE_PARALLEL) => {
+    const pending = [...jids];
+    const found: ChatMessage[] = [];
+    const worker = async () => {
+      for (let jid = pending.shift(); jid; jid = pending.shift()) {
+        const page = await queryArchive({ with: jid }, undefined, 1).catch(() => undefined);
+        found.push(...(page?.messages ?? []));
+      }
+    };
+    await Promise.all(Array.from({ length: parallel }, worker));
+    return found;
+  };
+
+  const loadHistory = ({
     conversationId,
     kind,
     before,
@@ -296,22 +356,22 @@ export const createXmppSession = (options: SessionOptions) => {
     conversationId: string;
     kind: ConversationKind;
     before?: string;
-  }) => {
-    const queryId = newId();
-    const collected: ChatMessage[] = [];
-    historyCollectors.set(queryId, collected);
-    try {
-      const query = buildMamQuery({
-        queryId,
-        ...HISTORY_TARGET[kind](conversationId),
-        max: HISTORY_PAGE_SIZE,
-        ...(before ? { before } : {}),
-      });
-      const fin = parseMamFin(await connection.request(query));
-      return { ...fin, messages: collected.toSorted((a, b) => a.timestamp - b.timestamp) };
-    } finally {
-      historyCollectors.delete(queryId);
+  }) => queryArchive(HISTORY_TARGET[kind](conversationId), before);
+
+  /**
+   * Mensagens recentes de TODAS as conversas diretas, para montar a lista lateral ao entrar
+   * (o Dino faz o mesmo). Para na página que o servidor disser que é a última.
+   */
+  const loadRecentMessages = async ({ pages }: { pages: number }) => {
+    const all: ChatMessage[] = [];
+    let before: string | undefined;
+    for (let page = 0; page < pages; page += 1) {
+      const result = await queryArchive({}, before);
+      all.push(...result.messages);
+      if (result.complete || !result.first) break;
+      before = result.first;
     }
+    return all;
   };
 
   const sendMulticast = async ({
@@ -347,6 +407,8 @@ export const createXmppSession = (options: SessionOptions) => {
     handleStanza,
     sendMessage,
     loadHistory,
+    loadRecentMessages,
+    loadLastMessages,
     sendMulticast,
     publishPresence,
     joinRoom,

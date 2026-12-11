@@ -9,6 +9,7 @@ import { useChatStore } from "@stores/useChatStore";
 import { StickerView } from "@features/stickers/StickerView";
 import { FileCard } from "@features/transfer/FileCard";
 import { RichText } from "@features/chat/RichText";
+import { DeliveryTicks } from "@features/chat/DeliveryTicks";
 import { displayNameOf } from "@features/xmpp/storeSink";
 
 const EVENT_LABEL = {
@@ -104,6 +105,7 @@ export const MessageBubble = memo(
                 <Lock className="size-3 text-ember-400/80" aria-label="Cifrada" />
               ) : null}
               {formatMessageTime(message.timestamp)}
+              {outgoing && message.type === "chat" ? <DeliveryTicks message={message} /> : null}
             </span>
           ) : null}
         </div>

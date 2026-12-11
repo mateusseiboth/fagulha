@@ -51,7 +51,7 @@ export type IncomingStanza =
   | { kind: "message"; message: ChatMessage; queryId?: string }
   | { kind: "alert"; alert: AlertMessage }
   | { kind: "chatState"; from: string; state: ChatState }
-  | { kind: "marker"; from: string; id: string; marker: Marker }
+  | { kind: "marker"; conversationId: string; mine: boolean; id: string; marker: Marker }
   | { kind: "error"; id?: string; from?: string; condition: string }
   | { kind: "ignored" };
 
@@ -134,6 +134,17 @@ export const buildChatState = (to: string, state: ChatState, type: MessageType =
     xml(state, { xmlns: NS.CHAT_STATES }),
     xml("no-store", { xmlns: NS.HINTS }),
   );
+
+export const buildReceivedMarker = (to: string, id: string) =>
+  xml(
+    "message",
+    { to, type: "chat" },
+    xml("received", { xmlns: NS.CHAT_MARKERS, id }),
+    xml("store", { xmlns: NS.HINTS }),
+  );
+
+export const buildReceipt = (to: string, id: string) =>
+  xml("message", { to }, xml("received", { xmlns: NS.RECEIPTS, id }));
 
 export const buildDisplayedMarker = (to: string, id: string, type: MessageType = "chat") =>
   xml(
@@ -263,7 +274,8 @@ const readCarbon: StanzaReader = (el, ctx) => {
   // Carbon só vale vindo da minha própria conta; de outro remetente é tentativa de falsificação.
   if (!isSameBare(el.attrs.from ?? ctx.me, ctx.me)) return { kind: "ignored" };
   const { forwarded, inner } = readForwardedMessage(wrapper);
-  if (!inner?.getChild("body")) return { kind: "ignored" };
+  if (!inner) return { kind: "ignored" };
+  if (!inner.getChild("body")) return readCarbonMarker(inner, wrapper.name === "sent");
   return readChatMessage(inner, ctx, { delayFrom: [forwarded], carbon: true });
 };
 
@@ -320,16 +332,30 @@ const readChatState: StanzaReader = (el) => {
   return { kind: "chatState", from: bareJid(el.attrs.from ?? ""), state };
 };
 
-const readMarker: StanzaReader = (el) => {
+/** Chat marker (Dino) ou recibo XEP-0184 (Spark): os dois dizem "chegou"/"leu" uma mensagem minha. */
+const findMarker = (el: Element): { marker: Marker; id: string } | undefined => {
   const marker = MARKERS.find((m) => el.getChild(m, NS.CHAT_MARKERS)?.attrs.id);
-  if (!marker) return undefined;
-  return {
-    kind: "marker",
-    from: bareJid(el.attrs.from ?? ""),
-    id: el.getChild(marker, NS.CHAT_MARKERS)?.attrs.id ?? "",
-    marker,
-  };
+  if (marker) return { marker, id: el.getChild(marker, NS.CHAT_MARKERS)?.attrs.id ?? "" };
+  const receipt = el.getChild("received", NS.RECEIPTS)?.attrs.id;
+  return receipt ? { marker: "received", id: receipt } : undefined;
 };
+
+const buildMarker = (
+  el: Element,
+  conversationId: string,
+  mine: boolean,
+): IncomingStanza | undefined => {
+  const found = findMarker(el);
+  return found ? { kind: "marker", conversationId, mine, ...found } : undefined;
+};
+
+const readMarker: StanzaReader = (el) => buildMarker(el, bareJid(el.attrs.from ?? ""), false);
+
+/** Carbon sem corpo: marcador meu (li em outro aparelho) ou do contato para outro aparelho meu. */
+const readCarbonMarker = (inner: Element, sent: boolean): IncomingStanza =>
+  buildMarker(inner, bareJid((sent ? inner.attrs.to : inner.attrs.from) ?? ""), sent) ?? {
+    kind: "ignored",
+  };
 
 const STANZA_READERS: readonly StanzaReader[] = [
   readError,
@@ -338,8 +364,8 @@ const STANZA_READERS: readonly StanzaReader[] = [
   readAlert,
   readBody,
   readAttention,
-  readChatState,
   readMarker,
+  readChatState,
 ];
 
 export const parseIncomingMessage = async (

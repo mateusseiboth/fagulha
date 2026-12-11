@@ -2,6 +2,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { platform } from "@lib/platform";
 import { useAccountStore, type SavedAccount } from "@stores/useAccountStore";
+import { useChatStore } from "@stores/useChatStore";
 import { connectXmpp, disconnectXmpp } from "@features/xmpp/xmppRuntime";
 
 const accountKey = (a: SavedAccount) => `${a.username}@${a.domain}`;
@@ -44,6 +45,7 @@ export const useLogout = () =>
     mutationFn: async ({ forget }: { forget: boolean }) => {
       const saved = useAccountStore.getState().saved;
       await disconnectXmpp();
+      useChatStore.getState().reset();
       if (forget) await platform.deletePassword(accountKey(saved));
     },
   });

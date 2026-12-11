@@ -6,6 +6,7 @@ import type { ConversationKind } from "@core/encryption/encryptionPolicy";
 import { useChatStore } from "@stores/useChatStore";
 import { MessageBubble } from "@features/chat/MessageBubble";
 import { useHistory } from "@features/chat/useHistory";
+import { TypingIndicator } from "@features/chat/TypingIndicator";
 
 const EMPTY: never[] = [];
 const NEAR_BOTTOM_PX = 120;
@@ -41,6 +42,7 @@ export const MessageList = ({
   const messages = useChatStore((s) => s.messages[conversationId] ?? EMPTY);
   const items = useMemo(() => buildTimeline(messages), [messages]);
   const history = useHistory(conversationId, kind);
+  const typing = useChatStore((s) => s.chatStates[conversationId] === "composing");
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
   const previousTotal = useRef(0);
@@ -83,6 +85,13 @@ export const MessageList = ({
     stickToBottom.current = true;
   }, [conversationId]);
 
+  // O balão de "digitando" aparece no fim: quem já estava embaixo continua vendo.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!typing || !el || !stickToBottom.current) return;
+    el.scrollTop = el.scrollHeight;
+  }, [typing]);
+
   const onScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
@@ -115,6 +124,7 @@ export const MessageList = ({
           );
         })}
       </div>
+      <TypingIndicator conversationId={conversationId} />
     </div>
   );
 };
