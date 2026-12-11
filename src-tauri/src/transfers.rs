@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use tauri::ipc::{Channel, InvokeBody, Request, Response};
 use tauri::{AppHandle, Manager, State};
 
-use crate::downloads::{fagulha_dir, sanitize, unique_path};
+use crate::downloads::{fagulha_dir, reserve_path, sanitize};
 use crate::file_access::{check_access, SentFiles};
 use crate::http_transfer::{self, DownloadError, DownloadSpec};
 use crate::socks5::{connect_first, copy_with_progress, server_handshake};
@@ -225,7 +225,7 @@ pub async fn transfer_send(transfers: State<'_, Transfers>, id: String, on_progr
 pub async fn transfer_receive(app: AppHandle, transfers: State<'_, Transfers>, id: String, name: String, size: u64, on_progress: Channel<u64>) -> Result<String, String> {
     let transfers = transfers.inner().clone();
     blocking(move || {
-        let path = unique_path(&fagulha_dir(&app)?, &sanitize(&name));
+        let path = reserve_path(&fagulha_dir(&app)?, &sanitize(&name))?;
         let result = (|| {
             let mut stream = take_stream(&transfers, &id, Duration::ZERO)?;
             let mut file = File::create(&path).map_err(|e| format!("erro ao criar o arquivo: {e}"))?;
@@ -328,8 +328,12 @@ pub async fn transfer_download(app: AppHandle, transfers: State<'_, Transfers>, 
         };
         match result {
             Ok(part) => {
-                let target = unique_path(&fagulha_dir(&app)?, &sanitize(&spec.name));
-                fs::rename(&part, &target).map_err(|e| format!("erro ao salvar o arquivo: {e}"))?;
+                let target = reserve_path(&fagulha_dir(&app)?, &sanitize(&spec.name))?;
+                fs::rename(&part, &target).map_err(|e| {
+                    // Não deixa para trás o arquivo vazio que só guardava o nome.
+                    let _ = fs::remove_file(&target);
+                    format!("erro ao salvar o arquivo: {e}")
+                })?;
                 Ok(target.to_string_lossy().into_owned())
             }
             Err(DownloadError::Cancelled) => {
@@ -376,7 +380,7 @@ pub async fn read_file_chunk(app: AppHandle, path: String, offset: u64, length: 
 
 #[tauri::command]
 pub fn incoming_create(app: AppHandle, transfers: State<'_, Transfers>, id: String, name: String) -> Result<(), String> {
-    let path = unique_path(&fagulha_dir(&app)?, &sanitize(&name));
+    let path = reserve_path(&fagulha_dir(&app)?, &sanitize(&name))?;
     let file = File::create(&path).map_err(|e| format!("erro ao criar o arquivo: {e}"))?;
     transfers.with(&id, |s| {
         s.incoming = Some(file);

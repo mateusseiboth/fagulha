@@ -1,6 +1,7 @@
 //! Arquivos recebidos vão para `Downloads/Fagulha`. Os bytes chegam crus pelo IPC (sem JSON) e
 //! o nome vem no header `x-file-name`, codificado com `encodeURIComponent`.
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use percent_encoding::percent_decode_str;
@@ -27,19 +28,22 @@ pub(crate) fn sanitize(name: &str) -> String {
     trimmed
 }
 
-/// `foto.png`, `foto (1).png`, `foto (2).png`... sem sobrescrever o que já existe.
-pub(crate) fn unique_path(dir: &Path, name: &str) -> PathBuf {
-    let candidate = dir.join(name);
-    if !candidate.exists() {
-        return candidate;
-    }
+/// `foto.png`, `foto (1).png`, `foto (2).png`... sem sobrescrever o que já existe. O nome é
+/// RESERVADO criando o arquivo vazio: só olhar se está livre deixava dois arquivos de mesmo nome
+/// que chegam juntos escolherem o mesmo caminho, e um apagava o outro.
+pub(crate) fn reserve_path(dir: &Path, name: &str) -> Result<PathBuf, String> {
     let path = Path::new(name);
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or(FALLBACK_NAME);
     let ext = path.extension().and_then(|s| s.to_str()).map(|e| format!(".{e}")).unwrap_or_default();
-    (1..)
-        .map(|n| dir.join(format!("{stem} ({n}){ext}")))
-        .find(|p| !p.exists())
-        .unwrap_or(candidate)
+    let numbered = (1u32..).map(|n| dir.join(format!("{stem} ({n}){ext}")));
+    for candidate in std::iter::once(dir.join(name)).chain(numbered) {
+        match OpenOptions::new().write(true).create_new(true).open(&candidate) {
+            Ok(_) => return Ok(candidate),
+            Err(e) if candidate.exists() || e.kind() == ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(format!("erro ao criar o arquivo: {e}")),
+        }
+    }
+    Err("Não foi possível escolher um nome para o arquivo.".into())
 }
 
 /// `Downloads/Fagulha`, criada se faltar: onde fica todo arquivo recebido.
@@ -65,7 +69,7 @@ pub fn save_download(app: AppHandle, request: Request<'_>) -> Result<String, Str
         dir = dir.join(SENT_FOLDER);
     }
     fs::create_dir_all(&dir).map_err(|e| format!("erro ao criar a pasta: {e}"))?;
-    let path = unique_path(&dir, &file_name(&request));
+    let path = reserve_path(&dir, &file_name(&request))?;
     fs::write(&path, bytes).map_err(|e| format!("erro ao salvar o arquivo: {e}"))?;
     Ok(path.to_string_lossy().into_owned())
 }
@@ -79,14 +83,38 @@ pub fn write_temp_file(app: AppHandle, request: Request<'_>) -> Result<String, S
     };
     let dir = app.path().app_cache_dir().map_err(|e| format!("erro ao achar a pasta de cache: {e}"))?.join("envio");
     fs::create_dir_all(&dir).map_err(|e| format!("erro ao criar a pasta: {e}"))?;
-    let path = unique_path(&dir, &file_name(&request));
+    let path = reserve_path(&dir, &file_name(&request))?;
     fs::write(&path, bytes).map_err(|e| format!("erro ao gravar o arquivo: {e}"))?;
     Ok(path.to_string_lossy().into_owned())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::sanitize;
+    use super::{reserve_path, sanitize};
+    use std::collections::HashSet;
+
+    /// Vários arquivos de mesmo nome mandados juntos: cada um fica com o seu.
+    #[test]
+    fn nomes_iguais_ao_mesmo_tempo_nao_se_sobrescrevem() {
+        let dir = std::env::temp_dir().join(format!("fagulha-nomes-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let start = std::sync::Barrier::new(16);
+        let paths: HashSet<_> = std::thread::scope(|scope| {
+            let threads: Vec<_> = (0..16)
+                .map(|_| {
+                    scope.spawn(|| {
+                        start.wait();
+                        reserve_path(&dir, "image.png").unwrap()
+                    })
+                })
+                .collect();
+            threads.into_iter().map(|t| t.join().unwrap()).collect()
+        });
+        assert_eq!(paths.len(), 16);
+        assert!(paths.contains(&dir.join("image.png")));
+        assert!(paths.contains(&dir.join("image (15).png")));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn nome_da_rede_nao_escapa_da_pasta() {
