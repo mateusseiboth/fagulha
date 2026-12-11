@@ -108,7 +108,8 @@ export const ProviderComposer = ({
   const sendText = useSendProviderMessage(provider);
   const voice = useVoiceRecorder();
 
-  useEffect(() => textareaRef.current?.focus(), []);
+  // Abrir a conversa ou escolher "Responder" foca o campo, para já sair digitando.
+  useEffect(() => textareaRef.current?.focus(), [replyTo]);
 
   const run = async (task: () => Promise<unknown>) => {
     setBusy(true);

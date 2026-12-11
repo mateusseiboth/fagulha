@@ -81,7 +81,8 @@ export const Composer = ({
   const { encrypted } = useEffectiveEncryption(conversationId, kind);
 
   // Trocar de conversa remonta o Composer (key no ChatPane): texto e painel começam limpos.
-  useEffect(() => textareaRef.current?.focus(), []);
+  // Escolher "Responder" também foca, para já sair digitando.
+  useEffect(() => textareaRef.current?.focus(), [replyTo]);
 
   useEffect(() => {
     const el = textareaRef.current;
