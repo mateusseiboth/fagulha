@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"log"
+	"net/http"
 	"reflect"
 	"sync"
 	"time"
@@ -43,9 +44,12 @@ type whatsmeowClient struct {
 	cancel    context.CancelFunc
 	events    map[reflect.Type]func(any)
 
+	media     *mediaStore
+	downloads *http.Client
+
 	mu       sync.RWMutex
 	client   *whatsmeow.Client
-	titles   *titleResolver
+	names    *nameResolver
 	listener Listener
 }
 
@@ -60,8 +64,20 @@ func newWhatsmeowClient(ctx context.Context, db *sql.DB) (*whatsmeowClient, erro
 	if err != nil {
 		return nil, fmt.Errorf("erro ao ler sessão do WhatsApp: %w", err)
 	}
+	media := newMediaStore(db)
+	if err := media.Migrate(ctx); err != nil {
+		return nil, err
+	}
 	lifetime, cancel := context.WithCancel(context.Background())
-	c := &whatsmeowClient{container: container, logger: logger, lifetime: lifetime, cancel: cancel, listener: noopListener{}}
+	c := &whatsmeowClient{
+		container: container,
+		logger:    logger,
+		lifetime:  lifetime,
+		cancel:    cancel,
+		listener:  noopListener{},
+		media:     media,
+		downloads: &http.Client{Timeout: downloadTimeout},
+	}
 	c.events = c.buildEventHandlers()
 	c.useDevice(device)
 	return c, nil
@@ -70,10 +86,20 @@ func newWhatsmeowClient(ctx context.Context, db *sql.DB) (*whatsmeowClient, erro
 func (c *whatsmeowClient) useDevice(device *store.Device) {
 	client := whatsmeow.NewClient(device, c.logger.Sub("Client"))
 	client.AddEventHandler(c.handleEvent)
+	book := whatsmeowContactBook{client: client}
+	names := newNameResolver(book, book, func() string { return ownNameOf(client.Store) })
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.client = client
-	c.titles = newTitleResolver(client)
+	c.names = names
+}
+
+// ownNameOf is the profile name of this account, or its number while WhatsApp has not sent it.
+func ownNameOf(device *store.Device) string {
+	if device.PushName != "" || device.ID == nil {
+		return device.PushName
+	}
+	return formatPhone(device.ID.User)
 }
 
 func (c *whatsmeowClient) current() *whatsmeow.Client {
@@ -82,10 +108,10 @@ func (c *whatsmeowClient) current() *whatsmeow.Client {
 	return c.client
 }
 
-func (c *whatsmeowClient) currentTitles() *titleResolver {
+func (c *whatsmeowClient) currentNames() *nameResolver {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return c.titles
+	return c.names
 }
 
 func (c *whatsmeowClient) currentListener() Listener {
@@ -109,7 +135,7 @@ func (c *whatsmeowClient) Account() *domain.Account {
 	if device.ID == nil {
 		return nil
 	}
-	return &domain.Account{ID: device.ID.ToNonAD().String(), Name: device.PushName}
+	return &domain.Account{ID: device.ID.ToNonAD().String(), Name: ownNameOf(device)}
 }
 
 func (c *whatsmeowClient) Connect() error {
@@ -175,7 +201,7 @@ func (c *whatsmeowClient) Logout(ctx context.Context) error {
 		return err
 	}
 	c.replaceDevice()
-	return nil
+	return c.media.Clear(ctx)
 }
 
 // unlinkDevice tells the phone when online; offline it can only forget the local keys.
@@ -262,11 +288,18 @@ func (c *whatsmeowClient) Close() error {
 
 func (c *whatsmeowClient) buildEventHandlers() map[reflect.Type]func(any) {
 	handlers := map[reflect.Type]func(any){}
-	bind(handlers, func(*events.Connected) { c.currentListener().OnConnected() })
+	bind(handlers, c.onConnected)
 	bind(handlers, func(*events.Disconnected) { c.currentListener().OnDisconnected() })
 	bind(handlers, c.onLoggedOut)
 	bind(handlers, c.onMessage)
 	bind(handlers, c.onHistorySync)
+	bind(handlers, func(evt *events.PushName) { c.renameChatsOf(evt.JID) })
+	bind(handlers, func(evt *events.Contact) { c.renameChatsOf(evt.JID) })
+	bind(handlers, func(evt *events.BusinessName) { c.renameChatsOf(evt.JID) })
+	bind(handlers, c.onGroupInfo)
+	bind(handlers, func(evt *events.JoinedGroup) { c.renameGroup(evt.JID, evt.Name) })
+	bind(handlers, func(*events.AppStateSyncComplete) { c.currentListener().OnNamesSynced() })
+	bind(handlers, func(evt *events.Picture) { c.currentListener().OnPictureChanged(evt.JID.ToNonAD().String()) })
 	return handlers
 }
 
@@ -301,20 +334,89 @@ func (c *whatsmeowClient) deleteLocalSession() {
 	if err := c.current().Store.Delete(c.lifetime); err != nil {
 		log.Printf("[STORE] erro ao apagar sessão do WhatsApp após logout remoto: %v", err)
 	}
+	if err := c.media.Clear(c.lifetime); err != nil {
+		log.Printf("[ERROR] erro ao apagar dados de mídia após logout remoto: %v", err)
+	}
 }
 
 func (c *whatsmeowClient) onMessage(evt *events.Message) {
-	msg, ok := translateMessage(evt)
+	msg, ok := c.translate(evt)
 	if !ok {
 		return
 	}
-	chatJID := evt.Info.Chat.ToNonAD()
-	info := history.ChatInfo{
-		ID:    msg.ChatID,
-		Title: c.currentTitles().resolve(c.lifetime, chatJID, msg),
-		Kind:  chatKindOf(chatJID),
-	}
+	info := c.currentNames().resolveChat(c.lifetime, evt.Info.Chat, titleHintOf(evt.Info))
 	c.currentListener().OnMessage(info, msg)
+}
+
+// translate converts the message, names its sender and keeps what is needed to download its file.
+func (c *whatsmeowClient) translate(evt *events.Message) (domain.Message, bool) {
+	msg, ok := translateMessage(evt)
+	if !ok {
+		return msg, false
+	}
+	msg.SenderName = c.currentNames().resolveSender(c.lifetime, evt.Info)
+	if err := c.media.Save(c.lifetime, msg.ChatID, msg.ID, evt.Message); err != nil {
+		log.Printf("[ERROR] erro ao guardar dados de download de %s: %v", msg.ID, err)
+	}
+	return msg, true
+}
+
+// titleHintOf: the push name of a message names a direct chat with someone else; in a group it is the
+// sender, and on my own message it is mine.
+func titleHintOf(info types.MessageInfo) string {
+	if info.IsFromMe || chatKindOf(info.Chat) != domain.ChatKindDirect {
+		return ""
+	}
+	return info.PushName
+}
+
+func (c *whatsmeowClient) onConnected(*events.Connected) {
+	c.currentListener().OnConnected()
+	go c.syncGroupNames()
+}
+
+// syncGroupNames fills the group cache in one call, so chats saved without name get theirs.
+func (c *whatsmeowClient) syncGroupNames() {
+	groups, err := c.current().GetJoinedGroups(c.lifetime)
+	if err != nil {
+		log.Printf("[SERVICE] erro ao listar grupos do WhatsApp: %v", err)
+		return
+	}
+	names := c.currentNames()
+	for _, group := range groups {
+		names.rememberGroup(group.JID, group.Name)
+	}
+	c.currentListener().OnNamesSynced()
+}
+
+// renameChatsOf names again the chats of a person under both ids, LID and phone number.
+func (c *whatsmeowClient) renameChatsOf(jid types.JID) {
+	names := c.currentNames()
+	for _, id := range names.identitiesOf(c.lifetime, jid.ToNonAD()) {
+		c.currentListener().OnChatRenamed(names.resolveChat(c.lifetime, id, ""))
+	}
+}
+
+func (c *whatsmeowClient) onGroupInfo(evt *events.GroupInfo) {
+	if evt.Name == nil {
+		return
+	}
+	c.renameGroup(evt.JID, evt.Name.Name)
+}
+
+func (c *whatsmeowClient) renameGroup(jid types.JID, name string) {
+	names := c.currentNames()
+	names.rememberGroup(jid, name)
+	c.currentListener().OnChatRenamed(names.resolveChat(c.lifetime, jid, ""))
+}
+
+// ResolveChat names a chat already in the history, without a message to take a hint from.
+func (c *whatsmeowClient) ResolveChat(ctx context.Context, info history.ChatInfo) history.ChatInfo {
+	jid, err := parseChatJID(info.ID)
+	if err != nil {
+		return history.ChatInfo{ID: info.ID}
+	}
+	return c.currentNames().resolveChat(ctx, jid, "")
 }
 
 func (c *whatsmeowClient) onHistorySync(evt *events.HistorySync) {
@@ -328,11 +430,8 @@ func (c *whatsmeowClient) importConversation(conversation *waHistorySync.Convers
 	if err != nil || chatJID.Server == types.BroadcastServer {
 		return
 	}
-	info := history.ChatInfo{
-		ID:    chatJID.ToNonAD().String(),
-		Title: firstNonEmpty(conversation.GetName(), conversation.GetDisplayName()),
-		Kind:  chatKindOf(chatJID),
-	}
+	hint := firstNonEmpty(conversation.GetName(), conversation.GetDisplayName())
+	info := c.currentNames().resolveChat(c.lifetime, chatJID, hint)
 	msgs := c.parseHistoryMessages(chatJID, conversation.GetMessages())
 	c.currentListener().OnHistoryChat(info, int(conversation.GetUnreadCount()), msgs)
 }
@@ -344,7 +443,7 @@ func (c *whatsmeowClient) parseHistoryMessages(chatJID types.JID, items []*waHis
 		if err != nil {
 			continue
 		}
-		if msg, ok := translateMessage(evt); ok {
+		if msg, ok := c.translate(evt); ok {
 			msgs = append(msgs, msg)
 		}
 	}
@@ -361,3 +460,6 @@ func (noopListener) OnDisconnected()                                       {}
 func (noopListener) OnLoggedOut()                                          {}
 func (noopListener) OnMessage(history.ChatInfo, domain.Message)            {}
 func (noopListener) OnHistoryChat(history.ChatInfo, int, []domain.Message) {}
+func (noopListener) OnChatRenamed(history.ChatInfo)                        {}
+func (noopListener) OnNamesSynced()                                        {}
+func (noopListener) OnPictureChanged(string)                               {}

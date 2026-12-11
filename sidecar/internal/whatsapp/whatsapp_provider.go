@@ -147,6 +147,31 @@ func (p *WhatsAppProvider) OnMessage(info history.ChatInfo, msg domain.Message) 
 	}
 }
 
+func (p *WhatsAppProvider) OnChatRenamed(info history.ChatInfo) {
+	if err := p.chats.RenameChat(p.lifetime, info); err != nil {
+		log.Printf("[ERROR] erro ao renomear chat %s: %v", info.ID, err)
+	}
+}
+
+func (p *WhatsAppProvider) OnNamesSynced() {
+	p.RenameUntitled(p.lifetime)
+}
+
+// RenameUntitled names the chats saved without a name, also those from before names were resolved.
+func (p *WhatsAppProvider) RenameUntitled(ctx context.Context) {
+	if err := p.chats.RenameUntitled(ctx, p.client.ResolveChat); err != nil {
+		log.Printf("[ERROR] erro ao nomear chats sem nome do WhatsApp: %v", err)
+	}
+}
+
+// OnPictureChanged drops the cached photo; the UI asks again when it sees the chat without one.
+func (p *WhatsAppProvider) OnPictureChanged(chatID string) {
+	if err := p.chats.Avatars().Forget(chatID); err != nil {
+		log.Printf("[ERROR] erro ao esquecer foto de %s: %v", chatID, err)
+	}
+	p.chats.NotifyChat(p.lifetime, chatID)
+}
+
 func (p *WhatsAppProvider) OnHistoryChat(info history.ChatInfo, unread int, msgs []domain.Message) {
 	if err := p.chats.ImportChat(p.lifetime, info, unread, msgs); err != nil {
 		log.Printf("[ERROR] erro ao importar histórico do chat %s: %v", info.ID, err)

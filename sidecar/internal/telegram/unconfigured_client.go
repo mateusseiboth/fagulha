@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"io"
 
 	"github.com/mateusseiboth/fagulha/sidecar/internal/chat"
 	"github.com/mateusseiboth/fagulha/sidecar/internal/domain"
@@ -63,6 +64,18 @@ func (u *unconfiguredClient) SendText(context.Context, chat.OutgoingText) (chat.
 
 func (u *unconfiguredClient) MarkRead(context.Context, domain.Message) error {
 	return missingConfiguration()
+}
+
+func (u *unconfiguredClient) SendMedia(context.Context, chat.OutgoingMedia) (chat.SentMessage, error) {
+	return chat.SentMessage{}, missingConfiguration()
+}
+
+func (u *unconfiguredClient) DownloadMedia(context.Context, domain.Message, io.Writer) error {
+	return missingConfiguration()
+}
+
+func (u *unconfiguredClient) FetchAvatar(context.Context, string) ([]byte, error) {
+	return nil, missingConfiguration()
 }
 
 func (u *unconfiguredClient) SetListener(Listener) {}

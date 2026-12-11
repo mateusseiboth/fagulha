@@ -1,6 +1,8 @@
 package whatsapp
 
 import (
+	"encoding/base64"
+
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
@@ -10,9 +12,13 @@ import (
 	"github.com/mateusseiboth/fagulha/sidecar/internal/domain"
 )
 
+// chatKindsByServer: "lid" is the anonymous id WhatsApp now uses for people; it is a direct chat like
+// the phone number one. Unknown servers are treated as direct too.
 var chatKindsByServer = map[string]domain.ChatKind{
-	types.GroupServer:      domain.ChatKindGroup,
-	types.NewsletterServer: domain.ChatKindChannel,
+	types.DefaultUserServer: domain.ChatKindDirect,
+	types.HiddenUserServer:  domain.ChatKindDirect,
+	types.GroupServer:       domain.ChatKindGroup,
+	types.NewsletterServer:  domain.ChatKindChannel,
 }
 
 func chatKindOf(jid types.JID) domain.ChatKind {
@@ -23,32 +29,87 @@ func chatKindOf(jid types.JID) domain.ChatKind {
 	return kind
 }
 
-// textExtractors are tried in order; the first non-empty text wins.
-var textExtractors = []func(*waE2E.Message) string{
+// bodyExtractors read the text of the message itself; a caption belongs to the media.
+var bodyExtractors = []func(*waE2E.Message) string{
 	func(m *waE2E.Message) string { return m.GetConversation() },
 	func(m *waE2E.Message) string { return m.GetExtendedTextMessage().GetText() },
+}
+
+// quoteExtractors read what a reply shows of the original: its text or the caption of its media.
+var quoteExtractors = append(append([]func(*waE2E.Message) string{}, bodyExtractors...),
 	func(m *waE2E.Message) string { return m.GetImageMessage().GetCaption() },
 	func(m *waE2E.Message) string { return m.GetVideoMessage().GetCaption() },
 	func(m *waE2E.Message) string { return m.GetDocumentMessage().GetCaption() },
+)
+
+var audioKinds = map[bool]domain.MediaKind{true: domain.MediaKindVoice, false: domain.MediaKindAudio}
+
+var mediaReaders = []func(*waE2E.Message) *domain.Media{
+	readImage, readSticker, readAudio, readVideo, readDocument,
 }
 
-var mediaExtractors = []func(*waE2E.Message) *domain.Media{
-	func(m *waE2E.Message) *domain.Media {
-		return buildMedia(m.GetImageMessage() != nil, domain.MediaKindImage, m.GetImageMessage().GetMimetype(), "")
-	},
-	func(m *waE2E.Message) *domain.Media {
-		return buildMedia(m.GetStickerMessage() != nil, domain.MediaKindSticker, m.GetStickerMessage().GetMimetype(), "")
-	},
-	func(m *waE2E.Message) *domain.Media {
-		return buildMedia(m.GetAudioMessage() != nil, domain.MediaKindAudio, m.GetAudioMessage().GetMimetype(), "")
-	},
-	func(m *waE2E.Message) *domain.Media {
-		return buildMedia(m.GetVideoMessage() != nil, domain.MediaKindVideo, m.GetVideoMessage().GetMimetype(), "")
-	},
-	func(m *waE2E.Message) *domain.Media {
-		doc := m.GetDocumentMessage()
-		return buildMedia(doc != nil, domain.MediaKindDocument, doc.GetMimetype(), doc.GetFileName())
-	},
+func readImage(m *waE2E.Message) *domain.Media {
+	image := m.GetImageMessage()
+	if image == nil {
+		return nil
+	}
+	return &domain.Media{
+		Kind: domain.MediaKindImage, Mime: image.GetMimetype(), Size: int64(image.GetFileLength()),
+		Width: int(image.GetWidth()), Height: int(image.GetHeight()),
+		Thumbnail: encodeThumbnail(image.GetJPEGThumbnail()), Caption: image.GetCaption(),
+	}
+}
+
+func readSticker(m *waE2E.Message) *domain.Media {
+	sticker := m.GetStickerMessage()
+	if sticker == nil {
+		return nil
+	}
+	return &domain.Media{
+		Kind: domain.MediaKindSticker, Mime: sticker.GetMimetype(), Size: int64(sticker.GetFileLength()),
+		Width: int(sticker.GetWidth()), Height: int(sticker.GetHeight()),
+	}
+}
+
+func readAudio(m *waE2E.Message) *domain.Media {
+	audio := m.GetAudioMessage()
+	if audio == nil {
+		return nil
+	}
+	return &domain.Media{
+		Kind: audioKinds[audio.GetPTT()], Mime: audio.GetMimetype(), Size: int64(audio.GetFileLength()),
+		DurationSeconds: int(audio.GetSeconds()),
+	}
+}
+
+func readVideo(m *waE2E.Message) *domain.Media {
+	video := m.GetVideoMessage()
+	if video == nil {
+		return nil
+	}
+	return &domain.Media{
+		Kind: domain.MediaKindVideo, Mime: video.GetMimetype(), Size: int64(video.GetFileLength()),
+		DurationSeconds: int(video.GetSeconds()), Width: int(video.GetWidth()), Height: int(video.GetHeight()),
+		Thumbnail: encodeThumbnail(video.GetJPEGThumbnail()), Caption: video.GetCaption(),
+	}
+}
+
+func readDocument(m *waE2E.Message) *domain.Media {
+	doc := m.GetDocumentMessage()
+	if doc == nil {
+		return nil
+	}
+	return &domain.Media{
+		Kind: domain.MediaKindDocument, Mime: doc.GetMimetype(), FileName: doc.GetFileName(),
+		Size: int64(doc.GetFileLength()), Thumbnail: encodeThumbnail(doc.GetJPEGThumbnail()), Caption: doc.GetCaption(),
+	}
+}
+
+func encodeThumbnail(thumbnail []byte) string {
+	if len(thumbnail) == 0 {
+		return ""
+	}
+	return base64.StdEncoding.EncodeToString(thumbnail)
 }
 
 var contextExtractors = []func(*waE2E.Message) *waE2E.ContextInfo{
@@ -62,11 +123,12 @@ var contextExtractors = []func(*waE2E.Message) *waE2E.ContextInfo{
 
 // translateMessage converts a whatsmeow message into the contract type. It reports false for what
 // is not a conversation message: reactions, protocol messages, status updates and broadcast lists.
+// SenderName is only the push name that came with it; the client resolves the final name.
 func translateMessage(evt *events.Message) (domain.Message, bool) {
 	if evt.Info.Chat.Server == types.BroadcastServer {
 		return domain.Message{}, false
 	}
-	text := extractText(evt.Message)
+	text := firstText(evt.Message, bodyExtractors)
 	media := extractMedia(evt.Message)
 	if text == "" && media == nil {
 		return domain.Message{}, false
@@ -75,7 +137,7 @@ func translateMessage(evt *events.Message) (domain.Message, bool) {
 		ID:         evt.Info.ID,
 		ChatID:     evt.Info.Chat.ToNonAD().String(),
 		SenderID:   evt.Info.Sender.ToNonAD().String(),
-		SenderName: buildSenderName(evt.Info),
+		SenderName: evt.Info.PushName,
 		FromMe:     evt.Info.IsFromMe,
 		Timestamp:  evt.Info.Timestamp.UnixMilli(),
 		Text:       text,
@@ -84,15 +146,8 @@ func translateMessage(evt *events.Message) (domain.Message, bool) {
 	}, true
 }
 
-func buildSenderName(info types.MessageInfo) string {
-	if info.PushName != "" {
-		return info.PushName
-	}
-	return info.Sender.User
-}
-
-func extractText(msg *waE2E.Message) string {
-	for _, extract := range textExtractors {
+func firstText(msg *waE2E.Message, extractors []func(*waE2E.Message) string) string {
+	for _, extract := range extractors {
 		if text := extract(msg); text != "" {
 			return text
 		}
@@ -101,26 +156,19 @@ func extractText(msg *waE2E.Message) string {
 }
 
 func extractMedia(msg *waE2E.Message) *domain.Media {
-	for _, extract := range mediaExtractors {
-		if media := extract(msg); media != nil {
+	for _, read := range mediaReaders {
+		if media := read(msg); media != nil {
 			return media
 		}
 	}
 	return nil
 }
 
-func buildMedia(present bool, kind domain.MediaKind, mime, fileName string) *domain.Media {
-	if !present {
-		return nil
-	}
-	return &domain.Media{Kind: kind, Mime: mime, FileName: fileName}
-}
-
 func extractReplyTo(msg *waE2E.Message) *domain.ReplyTo {
 	for _, extract := range contextExtractors {
 		info := extract(msg)
 		if info.GetStanzaID() != "" {
-			return &domain.ReplyTo{ID: info.GetStanzaID(), Text: extractText(info.GetQuotedMessage())}
+			return &domain.ReplyTo{ID: info.GetStanzaID(), Text: firstText(info.GetQuotedMessage(), quoteExtractors)}
 		}
 	}
 	return nil
@@ -132,11 +180,19 @@ func buildTextMessage(text chat.OutgoingText) *waE2E.Message {
 		return &waE2E.Message{Conversation: proto.String(text.Text)}
 	}
 	return &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{
-		Text: proto.String(text.Text),
-		ContextInfo: &waE2E.ContextInfo{
-			StanzaID:      proto.String(text.ReplyTo.ID),
-			Participant:   proto.String(text.ReplyTo.SenderID),
-			QuotedMessage: &waE2E.Message{Conversation: proto.String(text.ReplyTo.Text)},
-		},
+		Text:        proto.String(text.Text),
+		ContextInfo: buildReplyContext(text.ReplyTo),
 	}}
+}
+
+// buildReplyContext quotes the original message; nil when not replying.
+func buildReplyContext(original *domain.Message) *waE2E.ContextInfo {
+	if original == nil {
+		return nil
+	}
+	return &waE2E.ContextInfo{
+		StanzaID:      proto.String(original.ID),
+		Participant:   proto.String(original.SenderID),
+		QuotedMessage: &waE2E.Message{Conversation: proto.String(chat.QuotedText(*original))},
+	}
 }

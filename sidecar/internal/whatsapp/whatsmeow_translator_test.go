@@ -78,40 +78,72 @@ func TestTranslateMediaKinds(t *testing.T) {
 	cases := map[string]struct {
 		msg  *waE2E.Message
 		want domain.Media
-		text string
 	}{
 		"imagem": {
-			msg:  &waE2E.Message{ImageMessage: &waE2E.ImageMessage{Mimetype: proto.String("image/jpeg"), Caption: proto.String("foto")}},
-			want: domain.Media{Kind: domain.MediaKindImage, Mime: "image/jpeg"},
-			text: "foto",
+			msg: &waE2E.Message{ImageMessage: &waE2E.ImageMessage{
+				Mimetype: proto.String("image/jpeg"), Caption: proto.String("foto"), FileLength: proto.Uint64(2048),
+				Width: proto.Uint32(800), Height: proto.Uint32(600), JPEGThumbnail: []byte{0xff, 0xd8},
+			}},
+			want: domain.Media{
+				Kind: domain.MediaKindImage, Mime: "image/jpeg", Size: 2048, Width: 800, Height: 600,
+				Thumbnail: "/9g=", Caption: "foto",
+			},
 		},
 		"figurinha": {
-			msg:  &waE2E.Message{StickerMessage: &waE2E.StickerMessage{Mimetype: proto.String("image/webp")}},
-			want: domain.Media{Kind: domain.MediaKindSticker, Mime: "image/webp"},
+			msg: &waE2E.Message{StickerMessage: &waE2E.StickerMessage{
+				Mimetype: proto.String("image/webp"), Width: proto.Uint32(512), Height: proto.Uint32(512),
+			}},
+			want: domain.Media{Kind: domain.MediaKindSticker, Mime: "image/webp", Width: 512, Height: 512},
 		},
 		"áudio": {
-			msg:  &waE2E.Message{AudioMessage: &waE2E.AudioMessage{Mimetype: proto.String("audio/ogg; codecs=opus")}},
-			want: domain.Media{Kind: domain.MediaKindAudio, Mime: "audio/ogg; codecs=opus"},
+			msg:  &waE2E.Message{AudioMessage: &waE2E.AudioMessage{Mimetype: proto.String("audio/mpeg"), Seconds: proto.Uint32(30)}},
+			want: domain.Media{Kind: domain.MediaKindAudio, Mime: "audio/mpeg", DurationSeconds: 30},
+		},
+		"voz": {
+			msg: &waE2E.Message{AudioMessage: &waE2E.AudioMessage{
+				Mimetype: proto.String("audio/ogg; codecs=opus"), PTT: proto.Bool(true), Seconds: proto.Uint32(4),
+			}},
+			want: domain.Media{Kind: domain.MediaKindVoice, Mime: "audio/ogg; codecs=opus", DurationSeconds: 4},
 		},
 		"vídeo": {
-			msg:  &waE2E.Message{VideoMessage: &waE2E.VideoMessage{Mimetype: proto.String("video/mp4")}},
-			want: domain.Media{Kind: domain.MediaKindVideo, Mime: "video/mp4"},
+			msg: &waE2E.Message{VideoMessage: &waE2E.VideoMessage{
+				Mimetype: proto.String("video/mp4"), Seconds: proto.Uint32(12), Width: proto.Uint32(640),
+				Height: proto.Uint32(360), Caption: proto.String("olha"),
+			}},
+			want: domain.Media{Kind: domain.MediaKindVideo, Mime: "video/mp4", DurationSeconds: 12, Width: 640, Height: 360, Caption: "olha"},
 		},
 		"documento": {
 			msg: &waE2E.Message{DocumentMessage: &waE2E.DocumentMessage{
 				Mimetype: proto.String("application/pdf"), FileName: proto.String("nota.pdf"),
+				FileLength: proto.Uint64(99), Caption: proto.String("segue"),
 			}},
-			want: domain.Media{Kind: domain.MediaKindDocument, Mime: "application/pdf", FileName: "nota.pdf"},
+			want: domain.Media{Kind: domain.MediaKindDocument, Mime: "application/pdf", FileName: "nota.pdf", Size: 99, Caption: "segue"},
 		},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			got, ok := translateMessage(buildEvent(anaJID, anaJID, tc.msg))
 
-			if !ok || got.Media == nil || *got.Media != tc.want || got.Text != tc.text {
-				t.Fatalf("mídia inesperada: %+v", got)
+			if !ok || got.Media == nil || *got.Media != tc.want || got.Text != "" {
+				t.Fatalf("mídia inesperada: %+v / %+v", got, got.Media)
 			}
 		})
+	}
+}
+
+func TestTranslateReplyToMediaQuotesCaption(t *testing.T) {
+	evt := buildEvent(anaJID, anaJID, &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{
+		Text: proto.String("linda"),
+		ContextInfo: &waE2E.ContextInfo{
+			StanzaID:      proto.String("Q1"),
+			QuotedMessage: &waE2E.Message{ImageMessage: &waE2E.ImageMessage{Caption: proto.String("praia")}},
+		},
+	}})
+
+	got, _ := translateMessage(evt)
+
+	if got.ReplyTo == nil || got.ReplyTo.Text != "praia" {
+		t.Fatalf("citação de foto precisa da legenda: %+v", got.ReplyTo)
 	}
 }
 
@@ -133,13 +165,12 @@ func TestTranslateIgnoresStatusBroadcast(t *testing.T) {
 	}
 }
 
-func TestTranslateUsesPhoneWhenPushNameIsMissing(t *testing.T) {
+func TestTranslateKeepsPushNameAsSenderHint(t *testing.T) {
 	evt := buildEvent(anaJID, anaJID, &waE2E.Message{Conversation: proto.String("oi")})
-	evt.Info.PushName = ""
 
 	got, _ := translateMessage(evt)
 
-	if got.SenderName != "5511888888888" {
+	if got.SenderName != "Ana" {
 		t.Fatalf("nome inesperado: %s", got.SenderName)
 	}
 }
@@ -150,6 +181,7 @@ func TestChatKindOf(t *testing.T) {
 		groupJID: domain.ChatKindGroup,
 		types.NewJID("123", types.NewsletterServer): domain.ChatKindChannel,
 		types.NewJID("123", types.HiddenUserServer): domain.ChatKindDirect,
+		anaLID: domain.ChatKindDirect,
 	}
 	for jid, want := range cases {
 		if got := chatKindOf(jid); got != want {

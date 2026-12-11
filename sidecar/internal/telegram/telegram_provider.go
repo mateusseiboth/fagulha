@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/gotd/td/tg"
+
 	"github.com/mateusseiboth/fagulha/sidecar/internal/chat"
 	"github.com/mateusseiboth/fagulha/sidecar/internal/domain"
 	"github.com/mateusseiboth/fagulha/sidecar/internal/history"
@@ -313,6 +315,17 @@ func (p *TelegramProvider) handleLogout(ctx context.Context, _ json.RawMessage) 
 	p.setPending(pendingLogin{})
 	p.status.Set(domain.StateDisconnected, nil)
 	return p.status.Status(), nil
+}
+
+// RenameUntitled gives the chats saved without a name (before names were never empty) at least their
+// fallback title; the real name comes with the next dialog sync or message.
+func (p *TelegramProvider) RenameUntitled(ctx context.Context) {
+	err := p.chats.RenameUntitled(ctx, func(_ context.Context, info history.ChatInfo) history.ChatInfo {
+		return chatInfoOf(info.ID, tg.Entities{})
+	})
+	if err != nil {
+		log.Printf("[ERROR] erro ao nomear chats sem nome do Telegram: %v", err)
+	}
 }
 
 func (p *TelegramProvider) requireConnected() error {

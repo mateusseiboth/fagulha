@@ -1,6 +1,8 @@
 import { avatarColorOf, initialsOf } from "@core/chat/avatar";
 import type { ContactShow } from "@core/xmpp/stanzas/presence";
 import { cn } from "@lib/cn";
+import { primaryClient, type ClientFamily } from "@core/encryption/encryptionPolicy";
+import { ClientBadge } from "@components/ui/ClientBadge";
 import { PresenceDot } from "@components/ui/PresenceDot";
 import { useAvatarUrl } from "@stores/useAvatarStore";
 
@@ -13,6 +15,7 @@ export const Avatar = ({
   show,
   group,
   src,
+  clients,
 }: {
   jid: string;
   name: string;
@@ -21,14 +24,23 @@ export const Avatar = ({
   group?: boolean;
   /** Foto vinda de fora (WhatsApp/Telegram); sem ela, usa a do vCard pelo JID. */
   src?: string;
+  /** Programas que o contato está usando agora (selo no canto inferior esquerdo). */
+  clients?: readonly ClientFamily[];
 }) => (
   <div className="relative shrink-0">
     <AvatarFace jid={jid} name={name} size={size} group={group} src={src} />
+    <AvatarClientBadge clients={clients} />
     {show ? (
       <PresenceDot show={show} className="absolute -right-0.5 -bottom-0.5 ring-2 ring-ink-900" />
     ) : null}
   </div>
 );
+
+const AvatarClientBadge = ({ clients }: { clients?: readonly ClientFamily[] }) => {
+  const client = clients ? primaryClient(clients) : undefined;
+  if (!client || !clients) return null;
+  return <ClientBadge client={client} all={clients} className="absolute -bottom-0.5 -left-0.5" />;
+};
 
 const AvatarFace = ({
   jid,

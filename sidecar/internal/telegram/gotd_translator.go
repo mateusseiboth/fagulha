@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -56,19 +57,36 @@ func parseChatID(chatID string) (string, int64, error) {
 
 var chatDescribers = map[string]func(key string, id int64, e tg.Entities) history.ChatInfo{
 	peerTypeUser: func(key string, id int64, e tg.Entities) history.ChatInfo {
-		return history.ChatInfo{ID: key, Title: buildUserName(e.Users[id]), Kind: domain.ChatKindDirect}
+		return withFallbackTitle(history.ChatInfo{ID: key, Title: buildUserName(e.Users[id]), Kind: domain.ChatKindDirect}, id)
 	},
 	peerTypeChat: func(key string, id int64, e tg.Entities) history.ChatInfo {
-		return history.ChatInfo{ID: key, Title: e.Chats[id].GetTitle(), Kind: domain.ChatKindGroup}
+		return withFallbackTitle(history.ChatInfo{ID: key, Title: e.Chats[id].GetTitle(), Kind: domain.ChatKindGroup}, id)
 	},
 	peerTypeChannel: func(key string, id int64, e tg.Entities) history.ChatInfo {
 		channel := e.Channels[id]
-		return history.ChatInfo{ID: key, Title: channel.GetTitle(), Kind: channelKindOf(channel)}
+		return withFallbackTitle(history.ChatInfo{ID: key, Title: channel.GetTitle(), Kind: channelKindOf(channel)}, id)
 	},
 }
 
-// chatInfoOf describes a chat from the entities that came with an update or a list. An unknown peer
-// gets an empty title, which keeps the title already in the history.
+// fallbackTitles name a chat whose entity did not come or has no name (deleted account). They are
+// flagged, so the history keeps any real name it already has.
+var fallbackTitles = map[domain.ChatKind]func(id int64) string{
+	domain.ChatKindDirect:  func(id int64) string { return "Usuário " + strconv.FormatInt(id, 10) },
+	domain.ChatKindGroup:   func(int64) string { return "Grupo" },
+	domain.ChatKindChannel: func(int64) string { return "Canal" },
+}
+
+func withFallbackTitle(info history.ChatInfo, id int64) history.ChatInfo {
+	if info.Title != "" {
+		return info
+	}
+	info.Title = fallbackTitles[info.Kind](id)
+	info.IsFallbackTitle = true
+	return info
+}
+
+// chatInfoOf describes a chat from the entities that came with an update or a list. The title is
+// never empty: an unknown peer gets a fallback that does not replace the name in the history.
 func chatInfoOf(key string, e tg.Entities) history.ChatInfo {
 	peerType, id, err := parseChatID(key)
 	if err != nil {
@@ -117,7 +135,7 @@ func translateMessage(msg *tg.Message, e tg.Entities, self *domain.Account) (dom
 		return domain.Message{}, false
 	}
 	senderID, senderName := buildSender(msg, e, self)
-	return domain.Message{
+	translated := domain.Message{
 		ID:         strconv.Itoa(msg.ID),
 		ChatID:     peerKeyOf(msg.PeerID),
 		SenderID:   senderID,
@@ -127,7 +145,18 @@ func translateMessage(msg *tg.Message, e tg.Entities, self *domain.Account) (dom
 		Text:       msg.Message,
 		ReplyTo:    extractReplyTo(msg),
 		Media:      media,
-	}, true
+	}
+	return moveCaption(translated), true
+}
+
+// moveCaption: on Telegram the text of a media message is its caption, which belongs to the media.
+func moveCaption(msg domain.Message) domain.Message {
+	if msg.Media == nil {
+		return msg
+	}
+	msg.Media.Caption = msg.Text
+	msg.Text = ""
+	return msg
 }
 
 // buildSender: private messages and channel posts have no from_id; the peer itself is the sender.
@@ -159,9 +188,7 @@ func extractReplyTo(msg *tg.Message) *domain.ReplyTo {
 }
 
 var mediaBuilders = map[uint32]func(tg.MessageMediaClass) *domain.Media{
-	tg.MessageMediaPhotoTypeID: func(tg.MessageMediaClass) *domain.Media {
-		return &domain.Media{Kind: domain.MediaKindImage, Mime: "image/jpeg"}
-	},
+	tg.MessageMediaPhotoTypeID:    buildPhotoMedia,
 	tg.MessageMediaDocumentTypeID: buildDocumentMedia,
 }
 
@@ -177,53 +204,135 @@ func extractMedia(msg *tg.Message) *domain.Media {
 	return build(media)
 }
 
-func buildDocumentMedia(media tg.MessageMediaClass) *domain.Media {
+// buildPhotoMedia describes the photo by its largest size, the one media.download fetches.
+func buildPhotoMedia(media tg.MessageMediaClass) *domain.Media {
+	result := &domain.Media{Kind: domain.MediaKindImage, Mime: "image/jpeg"}
+	photo, found := photoOf(media)
+	if !found {
+		return result
+	}
+	if size, hasSize := largestPhotoSize(photo.Sizes); hasSize {
+		result.Width, result.Height, result.Size = size.width, size.height, int64(size.bytes)
+	}
+	return result
+}
+
+func photoOf(media tg.MessageMediaClass) (*tg.Photo, bool) {
+	photoClass, hasPhoto := media.(*tg.MessageMediaPhoto).GetPhoto()
+	if !hasPhoto {
+		return nil, false
+	}
+	photo, ok := photoClass.(*tg.Photo)
+	return photo, ok
+}
+
+type photoSize struct {
+	kind          string
+	width, height int
+	bytes         int
+}
+
+// photoSizeReaders: stripped and cached sizes are inline previews, not downloadable files.
+var photoSizeReaders = map[uint32]func(tg.PhotoSizeClass) photoSize{
+	tg.PhotoSizeTypeID: func(s tg.PhotoSizeClass) photoSize {
+		size := s.(*tg.PhotoSize)
+		return photoSize{kind: size.Type, width: size.W, height: size.H, bytes: size.Size}
+	},
+	tg.PhotoSizeProgressiveTypeID: func(s tg.PhotoSizeClass) photoSize {
+		size := s.(*tg.PhotoSizeProgressive)
+		return photoSize{kind: size.Type, width: size.W, height: size.H, bytes: maxOf(size.Sizes)}
+	},
+}
+
+func largestPhotoSize(sizes []tg.PhotoSizeClass) (photoSize, bool) {
+	var largest photoSize
+	for _, sizeClass := range sizes {
+		read, downloadable := photoSizeReaders[sizeClass.TypeID()]
+		if !downloadable {
+			continue
+		}
+		if size := read(sizeClass); size.width*size.height > largest.width*largest.height {
+			largest = size
+		}
+	}
+	return largest, largest.kind != ""
+}
+
+func maxOf(values []int) int {
+	largest := 0
+	for _, value := range values {
+		largest = max(largest, value)
+	}
+	return largest
+}
+
+func documentOf(media tg.MessageMediaClass) (*tg.Document, bool) {
 	documentClass, hasDocument := media.(*tg.MessageMediaDocument).GetDocument()
 	if !hasDocument {
-		return nil
+		return nil, false
 	}
 	document, ok := documentClass.(*tg.Document)
-	if !ok {
+	return document, ok
+}
+
+func buildDocumentMedia(media tg.MessageMediaClass) *domain.Media {
+	document, found := documentOf(media)
+	if !found {
 		return nil
 	}
-	return &domain.Media{
-		Kind:     documentKindOf(document.Attributes),
-		Mime:     document.MimeType,
-		FileName: documentFileNameOf(document.Attributes),
+	result := &domain.Media{Kind: documentKindOf(document.Attributes), Mime: document.MimeType, Size: document.Size}
+	for _, attribute := range document.Attributes {
+		if read, known := attributeReaders[attribute.TypeID()]; known {
+			read(attribute, result)
+		}
 	}
+	return result
 }
+
+// attributeReaders copy the metadata each document attribute carries.
+var attributeReaders = map[uint32]func(tg.DocumentAttributeClass, *domain.Media){
+	tg.DocumentAttributeFilenameTypeID: func(a tg.DocumentAttributeClass, m *domain.Media) {
+		m.FileName = a.(*tg.DocumentAttributeFilename).FileName
+	},
+	tg.DocumentAttributeAudioTypeID: func(a tg.DocumentAttributeClass, m *domain.Media) {
+		m.DurationSeconds = a.(*tg.DocumentAttributeAudio).Duration
+	},
+	tg.DocumentAttributeVideoTypeID: func(a tg.DocumentAttributeClass, m *domain.Media) {
+		video := a.(*tg.DocumentAttributeVideo)
+		m.DurationSeconds, m.Width, m.Height = int(math.Round(video.Duration)), video.W, video.H
+	},
+	tg.DocumentAttributeImageSizeTypeID: func(a tg.DocumentAttributeClass, m *domain.Media) {
+		size := a.(*tg.DocumentAttributeImageSize)
+		m.Width, m.Height = size.W, size.H
+	},
+}
+
+var audioKinds = map[bool]domain.MediaKind{true: domain.MediaKindVoice, false: domain.MediaKindAudio}
 
 // documentKindPriority: a sticker also has image attributes and a voice note may carry video ones, so
 // the most specific kind wins.
 var documentKindPriority = []struct {
 	typeID uint32
-	kind   domain.MediaKind
+	kind   func(tg.DocumentAttributeClass) domain.MediaKind
 }{
-	{tg.DocumentAttributeStickerTypeID, domain.MediaKindSticker},
-	{tg.DocumentAttributeAudioTypeID, domain.MediaKindAudio},
-	{tg.DocumentAttributeVideoTypeID, domain.MediaKindVideo},
+	{tg.DocumentAttributeStickerTypeID, func(tg.DocumentAttributeClass) domain.MediaKind { return domain.MediaKindSticker }},
+	{tg.DocumentAttributeAudioTypeID, func(a tg.DocumentAttributeClass) domain.MediaKind {
+		return audioKinds[a.(*tg.DocumentAttributeAudio).Voice]
+	}},
+	{tg.DocumentAttributeVideoTypeID, func(tg.DocumentAttributeClass) domain.MediaKind { return domain.MediaKindVideo }},
 }
 
 func documentKindOf(attributes []tg.DocumentAttributeClass) domain.MediaKind {
-	present := make(map[uint32]bool, len(attributes))
+	present := make(map[uint32]tg.DocumentAttributeClass, len(attributes))
 	for _, attribute := range attributes {
-		present[attribute.TypeID()] = true
+		present[attribute.TypeID()] = attribute
 	}
 	for _, candidate := range documentKindPriority {
-		if present[candidate.typeID] {
-			return candidate.kind
+		if attribute, found := present[candidate.typeID]; found {
+			return candidate.kind(attribute)
 		}
 	}
 	return domain.MediaKindDocument
-}
-
-func documentFileNameOf(attributes []tg.DocumentAttributeClass) string {
-	for _, attribute := range attributes {
-		if fileName, ok := attribute.(*tg.DocumentAttributeFilename); ok {
-			return fileName.FileName
-		}
-	}
-	return ""
 }
 
 func translateDialogs(dialogs []tg.DialogClass, messages []tg.MessageClass, e tg.Entities, self *domain.Account) []Dialog {
@@ -266,19 +375,41 @@ func translateMessages(messages []tg.MessageClass, e tg.Entities, self *domain.A
 	return result
 }
 
-// peerRecordsOf collects the access hashes needed to talk to these peers later.
+// peerRecordsOf collects the access hashes needed to talk to these peers later, and the id of their
+// current photo.
 func peerRecordsOf(e tg.Entities) []peerRecord {
 	records := make([]peerRecord, 0, len(e.Users)+len(e.Chats)+len(e.Channels))
 	for id, user := range e.Users {
-		records = append(records, peerRecord{ChatID: buildChatID(peerTypeUser, id), Kind: domain.ChatKindDirect, AccessHash: user.AccessHash})
+		records = append(records, peerRecord{
+			ChatID: buildChatID(peerTypeUser, id), Kind: domain.ChatKindDirect, AccessHash: user.AccessHash, PhotoID: userPhotoID(user),
+		})
 	}
-	for id := range e.Chats {
-		records = append(records, peerRecord{ChatID: buildChatID(peerTypeChat, id), Kind: domain.ChatKindGroup})
+	for id, group := range e.Chats {
+		records = append(records, peerRecord{ChatID: buildChatID(peerTypeChat, id), Kind: domain.ChatKindGroup, PhotoID: chatPhotoID(group.Photo)})
 	}
 	for id, channel := range e.Channels {
-		records = append(records, peerRecord{ChatID: buildChatID(peerTypeChannel, id), Kind: channelKindOf(channel), AccessHash: channel.AccessHash})
+		records = append(records, peerRecord{
+			ChatID: buildChatID(peerTypeChannel, id), Kind: channelKindOf(channel), AccessHash: channel.AccessHash, PhotoID: chatPhotoID(channel.Photo),
+		})
 	}
 	return records
+}
+
+// userPhotoID reads the field itself: GetPhoto also checks the flag bit, which only decoded updates set.
+func userPhotoID(user *tg.User) int64 {
+	photo, ok := user.Photo.(*tg.UserProfilePhoto)
+	if !ok {
+		return 0
+	}
+	return photo.PhotoID
+}
+
+func chatPhotoID(photoClass tg.ChatPhotoClass) int64 {
+	photo, ok := photoClass.(*tg.ChatPhoto)
+	if !ok {
+		return 0
+	}
+	return photo.PhotoID
 }
 
 var inputPeerBuilders = map[string]func(id, accessHash int64) tg.InputPeerClass{

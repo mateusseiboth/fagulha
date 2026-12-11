@@ -3,7 +3,9 @@ package whatsapp
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"io"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -13,6 +15,7 @@ import (
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/proto/waHistorySync"
 	"go.mau.fi/whatsmeow/proto/waWeb"
+	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 	"google.golang.org/protobuf/proto"
 
@@ -36,6 +39,8 @@ type recordingListener struct {
 	qrCodes   []string
 	messages  []receivedChat
 	histories []receivedChat
+	renamed   []history.ChatInfo
+	pictures  []string
 }
 
 func (r *recordingListener) record(call string) {
@@ -68,6 +73,22 @@ func (r *recordingListener) OnHistoryChat(chat history.ChatInfo, unread int, msg
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.histories = append(r.histories, receivedChat{chat: chat, unread: unread, msgs: msgs})
+}
+
+func (r *recordingListener) OnChatRenamed(chat history.ChatInfo) {
+	r.record("renamed")
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.renamed = append(r.renamed, chat)
+}
+
+func (r *recordingListener) OnNamesSynced() { r.record("namesSynced") }
+
+func (r *recordingListener) OnPictureChanged(chatID string) {
+	r.record("picture")
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.pictures = append(r.pictures, chatID)
 }
 
 func (r *recordingListener) snapshot() []string {
@@ -138,20 +159,119 @@ func TestDirectMessageFromMeFallsBackToPhone(t *testing.T) {
 
 	client.handleEvent(evt)
 
-	if got := listener.messages[0].chat.Title; got != "5511888888888" {
-		t.Fatalf("título inesperado: %s", got)
+	got := listener.messages[0].chat
+	if got.Title != "+55 11 88888-8888" || !got.IsFallbackTitle {
+		t.Fatalf("título inesperado: %+v", got)
 	}
 }
 
-func TestGroupMessageWithoutNetworkKeepsTitleEmpty(t *testing.T) {
+func TestLIDMessageIsDirectChatNamedByPushName(t *testing.T) {
 	client, listener := newOfflineClient(t)
 
-	client.handleEvent(buildEvent(groupJID, anaJID, &waE2E.Message{Conversation: proto.String("oi")}))
+	client.handleEvent(buildEvent(anaLID, anaLID, &waE2E.Message{Conversation: proto.String("oi")}))
 
-	got := listener.messages[0].chat
-	if got.Kind != domain.ChatKindGroup || got.Title != "" {
-		t.Fatalf("chat inesperado: %+v", got)
+	got := listener.messages[0]
+	if got.chat != (history.ChatInfo{ID: anaLID.String(), Title: "Ana", Kind: domain.ChatKindDirect}) || got.msgs[0].SenderName != "Ana" {
+		t.Fatalf("conversa LID inesperada: %+v", got)
 	}
+}
+
+func TestGroupMessageWithoutNetworkGetsFallbackTitleAndSenderNumber(t *testing.T) {
+	client, listener := newOfflineClient(t)
+	evt := buildEvent(groupJID, anaJID, &waE2E.Message{Conversation: proto.String("oi")})
+	evt.Info.PushName = ""
+
+	client.handleEvent(evt)
+
+	got := listener.messages[0]
+	if got.chat.Kind != domain.ChatKindGroup || got.chat.Title != "Grupo" || !got.chat.IsFallbackTitle {
+		t.Fatalf("chat inesperado: %+v", got.chat)
+	}
+	if got.msgs[0].SenderName != "+55 11 88888-8888" {
+		t.Fatalf("remetente sem nome precisa do número: %q", got.msgs[0].SenderName)
+	}
+}
+
+func TestMediaMessageKeepsDownloadData(t *testing.T) {
+	client, _ := newOfflineClient(t)
+	image := &waE2E.ImageMessage{DirectPath: proto.String("/v/a"), Mimetype: proto.String("image/jpeg")}
+
+	client.handleEvent(buildEvent(anaJID, anaJID, &waE2E.Message{ImageMessage: image}))
+
+	stored, err := client.media.Find(context.Background(), anaJID.String(), "ABC123")
+	if err != nil || stored.GetImageMessage().GetDirectPath() != "/v/a" {
+		t.Fatalf("dados de download não foram guardados: %v (%v)", stored, err)
+	}
+}
+
+func TestDownloadMediaWithoutDataIsUnavailable(t *testing.T) {
+	client, _ := newOfflineClient(t)
+	msg := domain.Message{ID: "antiga", ChatID: anaJID.String(), Media: &domain.Media{Kind: domain.MediaKindImage}}
+
+	err := client.DownloadMedia(context.Background(), msg, io.Discard)
+
+	if !errors.Is(err, chat.ErrMediaUnavailable) {
+		t.Fatalf("mensagem sem dados de download: %v", err)
+	}
+}
+
+func TestNameEventsRenameChats(t *testing.T) {
+	client, listener := newOfflineClient(t)
+	groupName := &types.GroupName{Name: "Família"}
+
+	client.handleEvent(&events.PushName{JID: anaJID, NewPushName: "Aninha"})
+	client.handleEvent(&events.Contact{JID: anaJID})
+	client.handleEvent(&events.BusinessName{JID: anaJID})
+	client.handleEvent(&events.GroupInfo{JID: groupJID, Name: groupName})
+	client.handleEvent(&events.JoinedGroup{GroupInfo: types.GroupInfo{JID: groupJID, GroupName: types.GroupName{Name: "Família 2"}}})
+
+	assertCalls(t, listener.snapshot(), "renamed", "renamed", "renamed", "renamed", "renamed")
+	if listener.renamed[3].Title != "Família" || listener.renamed[4].Title != "Família 2" {
+		t.Fatalf("nome do grupo inesperado: %+v", listener.renamed)
+	}
+	if listener.renamed[0].ID != anaJID.String() {
+		t.Fatalf("conversa renomeada errada: %+v", listener.renamed[0])
+	}
+}
+
+func TestSyncAndPictureEventsReachListener(t *testing.T) {
+	client, listener := newOfflineClient(t)
+
+	client.handleEvent(&events.AppStateSyncComplete{})
+	client.handleEvent(&events.Picture{JID: anaJID})
+
+	assertCalls(t, listener.snapshot(), "namesSynced", "picture")
+	if listener.pictures[0] != anaJID.String() {
+		t.Fatalf("foto trocada de quem? %v", listener.pictures)
+	}
+}
+
+func TestResolveChatNamesStoredChat(t *testing.T) {
+	client, _ := newOfflineClient(t)
+
+	got := client.ResolveChat(context.Background(), history.ChatInfo{ID: anaJID.String()})
+	bad := client.ResolveChat(context.Background(), history.ChatInfo{ID: "não é jid@@"})
+
+	if got.Title != "+55 11 88888-8888" || !got.IsFallbackTitle || got.Kind != domain.ChatKindDirect {
+		t.Fatalf("conversa sem contato precisa do número: %+v", got)
+	}
+	if bad.Title != "" {
+		t.Fatalf("id inválido não ganha nome: %+v", bad)
+	}
+}
+
+func TestMediaCallsRejectInvalidChatBeforeNetwork(t *testing.T) {
+	client, _ := newOfflineClient(t)
+	ctx := context.Background()
+	channel := types.NewJID("123", types.NewsletterServer).String()
+
+	_, errAvatar := client.FetchAvatar(ctx, "nada")
+	_, errSend := client.SendMedia(ctx, chat.OutgoingMedia{ChatID: "nada"})
+	_, errChannel := client.SendMedia(ctx, chat.OutgoingMedia{ChatID: channel, Media: domain.Media{Kind: domain.MediaKindImage}})
+
+	testkit.AssertCode(t, errAvatar, protocol.CodeInvalidRequest)
+	testkit.AssertCode(t, errSend, protocol.CodeInvalidRequest)
+	testkit.AssertCode(t, errChannel, protocol.CodeInvalidRequest)
 }
 
 func TestReactionIsNotForwarded(t *testing.T) {
@@ -160,6 +280,19 @@ func TestReactionIsNotForwarded(t *testing.T) {
 	client.handleEvent(buildEvent(anaJID, anaJID, &waE2E.Message{ReactionMessage: &waE2E.ReactionMessage{Text: proto.String("👍")}}))
 
 	assertCalls(t, listener.snapshot())
+}
+
+func TestHistorySyncConversationWithoutNameGetsNumber(t *testing.T) {
+	client, listener := newOfflineClient(t)
+	sync := &events.HistorySync{Data: &waHistorySync.HistorySync{Conversations: []*waHistorySync.Conversation{{
+		ID: proto.String(anaJID.String()),
+	}}}}
+
+	client.handleEvent(sync)
+
+	if got := listener.histories[0].chat; got.Title != "+55 11 88888-8888" || !got.IsFallbackTitle {
+		t.Fatalf("conversa importada sem nome: %+v", got)
+	}
 }
 
 func TestHistorySyncBecomesHistoryChats(t *testing.T) {
@@ -183,7 +316,8 @@ func TestHistorySyncBecomesHistoryChats(t *testing.T) {
 		t.Fatalf("esperava 1 chat importado, veio %v", listener.snapshot())
 	}
 	got := listener.histories[0]
-	if got.chat.Title != "Ana Paula" || got.unread != 2 || len(got.msgs) != 1 || got.msgs[0].Text != "antiga" {
+	if got.chat.Title != "Ana Paula" || got.unread != 2 || len(got.msgs) != 1 || got.msgs[0].Text != "antiga" ||
+		got.msgs[0].SenderName != "Ana" {
 		t.Fatalf("histórico inesperado: %+v", got)
 	}
 	if got.msgs[0].Timestamp != 1_700_000_000_000 {

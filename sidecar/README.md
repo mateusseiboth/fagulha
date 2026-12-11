@@ -10,7 +10,9 @@ Dois providers isolados, cada um com a própria pasta e o próprio SQLite:
 | WhatsApp | `go.mau.fi/whatsmeow` | `<data-dir>/whatsapp/fagulha.db` | QR (`whatsapp.qr`)          |
 | Telegram | `github.com/gotd/td`  | `<data-dir>/telegram/fagulha.db` | telefone, código, senha 2FA |
 
-O arquivo de cada provider guarda a sessão e o histórico local de chats e mensagens. Provider sem
+O arquivo de cada provider guarda a sessão e o histórico local de chats e mensagens. Ao lado dele ficam
+`avatars/` (fotos de perfil, cache de 24 h) e `media/<chat>/<mensagem>-<nome>` (arquivos baixados e
+cópias do que foi enviado). Provider sem
 flag responde `provider_disabled` e não abre arquivo nem conexão. Se um provider não conseguir abrir
 os dados, só ele responde `internal`; o outro continua funcionando.
 
@@ -79,7 +81,21 @@ Códigos de saída: `0` normal, `1` falha ao ler o stdin, `2` argumentos inváli
 - No Telegram, `messages.list` online busca no servidor a parte mais antiga que falta no histórico local.
   O WhatsApp só tem o que chegou por mensagem ou pela sincronização de histórico do pareamento.
 - `logout` (ou o aparelho desvinculado pelo celular) apaga a sessão **e** o histórico local daquele provider.
-- Mídia vem só como metadado (`media.kind`, `mime`, `fileName`); nada é baixado.
+- `Chat.title` e `senderName` nunca vêm vazios. WhatsApp: nome da agenda, push name, nome comercial,
+  nome que veio na mensagem ou no history sync e, por fim, o número formatado (`+55 67 99999-8888`).
+  Conversas com JID LID (`...@lid`) são diretas; o nome é procurado pelo LID e pelo número pareado no
+  store do whatsmeow. Um título de reserva (número, "Grupo", "Canal", "Usuário 123") nunca substitui um
+  nome real no histórico; quando chega um nome novo, o chat é atualizado e sai `<p>.chat`.
+- Mídia recebida traz `kind` (`voice` para mensagem de voz), `mime`, `size`, `durationSeconds`,
+  `width`/`height`, `caption` e, no WhatsApp, `thumbnail` (JPEG base64 que vem na mensagem). Nada é
+  baixado sozinho: `media.download` baixa para `media/` e grava `media.path` no histórico. No WhatsApp só
+  baixa o que chegou a partir desta versão (os dados de download ficam em `fagulha_whatsapp_media`);
+  mensagens antigas respondem `not_found`.
+- `messages.sendMedia` lê o arquivo (até 100 MB). Figurinha vira WebP 512x512 sem perda, em Go puro
+  (GIF animado vira figurinha estática do primeiro quadro). `voice` só sai como mensagem de voz se o
+  arquivo for Ogg/Opus; senão sai como áudio. A cópia do que foi enviado fica em `media/`.
+- `avatar` nunca falha por rede: desconectado ou com erro, devolve o cache (ou `{}`).
+- A legenda de imagem, vídeo e documento vai em `media.caption`, não em `text`.
 - Ids de conversa: WhatsApp usa o JID (`5511...@s.whatsapp.net`, `...@g.us`); Telegram usa
   `user:<id>`, `chat:<id>` ou `channel:<id>`.
 
@@ -92,7 +108,9 @@ internal/server/       leitura das linhas e despacho concorrente
 internal/protocol/     envelope, códigos de erro, writer thread-safe
 internal/provider/     interface Provider, roteador por prefixo, StatusTracker, providers indisponíveis
 internal/chat/         regras compartilhadas de histórico e handlers comuns (chats, mensagens, envio, leitura)
-internal/history/      store SQLite de chats e mensagens
+internal/history/      store SQLite de chats e mensagens (migrações só aditivas)
+internal/files/        pastas de fotos e mídia, nomes de arquivo saneados, cache de fotos
+internal/imaging/      figurinha WebP 512x512 e miniatura JPEG, em Go puro
 internal/database/     abertura do SQLite (modernc, WAL)
 internal/whatsapp/     provider, adaptador whatsmeow, tradutor de mensagens
 internal/telegram/     provider, adaptador gotd, stores de sessão e de peers, tradutor

@@ -14,12 +14,16 @@ type messageRow struct {
 	timestamp                         sql.NullInt64
 	text, replyToID, replyToText      sql.NullString
 	mediaKind, mediaMime, mediaFileNm sql.NullString
+	mediaSize, mediaDuration          sql.NullInt64
+	mediaWidth, mediaHeight           sql.NullInt64
+	mediaThumb, mediaPath, mediaCapt  sql.NullString
 }
 
 func (r *messageRow) targets() []any {
 	return []any{
 		&r.id, &r.chatID, &r.senderID, &r.senderName, &r.fromMe, &r.timestamp, &r.text,
-		&r.replyToID, &r.replyToText, &r.mediaKind, &r.mediaMime, &r.mediaFileNm,
+		&r.replyToID, &r.replyToText, &r.mediaKind, &r.mediaMime, &r.mediaFileNm, &r.mediaSize,
+		&r.mediaDuration, &r.mediaWidth, &r.mediaHeight, &r.mediaThumb, &r.mediaPath, &r.mediaCapt,
 	}
 }
 
@@ -58,9 +62,16 @@ func (r *messageRow) buildMedia() *domain.Media {
 		return nil
 	}
 	return &domain.Media{
-		Kind:     domain.MediaKind(r.mediaKind.String),
-		Mime:     r.mediaMime.String,
-		FileName: r.mediaFileNm.String,
+		Kind:            domain.MediaKind(r.mediaKind.String),
+		Mime:            r.mediaMime.String,
+		FileName:        r.mediaFileNm.String,
+		Size:            r.mediaSize.Int64,
+		DurationSeconds: int(r.mediaDuration.Int64),
+		Width:           int(r.mediaWidth.Int64),
+		Height:          int(r.mediaHeight.Int64),
+		Thumbnail:       r.mediaThumb.String,
+		Path:            r.mediaPath.String,
+		Caption:         r.mediaCapt.String,
 	}
 }
 
@@ -77,9 +88,16 @@ func buildMessageArgs(m domain.Message) []any {
 		m.ChatID, m.ID, m.SenderID, m.SenderName, m.FromMe, m.Timestamp, nullable(m.Text),
 		nullable(reply.ID), nullable(reply.Text),
 		nullable(string(media.Kind)), nullable(media.Mime), nullable(media.FileName),
+		nullableInt(media.Size), nullableInt(int64(media.DurationSeconds)),
+		nullableInt(int64(media.Width)), nullableInt(int64(media.Height)),
+		nullable(media.Thumbnail), nullable(media.Path), nullable(media.Caption),
 	}
 }
 
 func nullable(value string) sql.NullString {
 	return sql.NullString{String: value, Valid: value != ""}
+}
+
+func nullableInt(value int64) sql.NullInt64 {
+	return sql.NullInt64{Int64: value, Valid: value != 0}
 }

@@ -21,6 +21,8 @@ type Client interface {
 	// Logout unlinks this device; offline, it only forgets the local session.
 	Logout(ctx context.Context) error
 	chat.Messenger
+	// ResolveChat names a chat of the history again; an empty title means nothing is known.
+	ResolveChat(ctx context.Context, info history.ChatInfo) history.ChatInfo
 	SetListener(listener Listener)
 	Close() error
 }
@@ -34,6 +36,11 @@ type Listener interface {
 	OnLoggedOut()
 	OnMessage(chat history.ChatInfo, msg domain.Message)
 	OnHistoryChat(chat history.ChatInfo, unread int, msgs []domain.Message)
+	// OnChatRenamed: a contact or group got a name; the chat may or may not be in the history.
+	OnChatRenamed(chat history.ChatInfo)
+	// OnNamesSynced: contacts or groups arrived in bulk; chats without name can be named now.
+	OnNamesSynced()
+	OnPictureChanged(chatID string)
 }
 
 // QRCode is the data of the whatsapp.qr event.

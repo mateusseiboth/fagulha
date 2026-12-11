@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"context"
+	"io"
 	"sync"
 
 	"github.com/mateusseiboth/fagulha/sidecar/internal/chat"
@@ -31,6 +32,9 @@ type fakeClient struct {
 	lastFetchSize int
 	lastText      chat.OutgoingText
 	lastRead      domain.Message
+	lastMedia     chat.OutgoingMedia
+	avatar        []byte
+	download      []byte
 }
 
 func (f *fakeClient) HasSession(context.Context) (bool, error) {
@@ -107,6 +111,26 @@ func (f *fakeClient) MarkRead(_ context.Context, msg domain.Message) error {
 	defer f.mu.Unlock()
 	f.lastRead = msg
 	return nil
+}
+
+func (f *fakeClient) SendMedia(_ context.Context, media chat.OutgoingMedia) (chat.SentMessage, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastMedia = media
+	return f.sent, nil
+}
+
+func (f *fakeClient) DownloadMedia(_ context.Context, _ domain.Message, dst io.Writer) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_, err := dst.Write(f.download)
+	return err
+}
+
+func (f *fakeClient) FetchAvatar(context.Context, string) ([]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.avatar, nil
 }
 
 func (f *fakeClient) SetListener(Listener) {}

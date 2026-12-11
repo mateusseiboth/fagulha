@@ -3,6 +3,8 @@ package chat_test
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/mateusseiboth/fagulha/sidecar/internal/chat"
@@ -209,5 +211,63 @@ func TestSaveHistoryStoresOlderMessagesWithoutEventsNorUnread(t *testing.T) {
 	}
 	if len(emitter.Names()) != before {
 		t.Fatalf("histórico antigo não gera evento: %v", emitter.Names())
+	}
+}
+
+func TestRenameChatEmitsOnlyWhenTitleChanges(t *testing.T) {
+	service, emitter := newService(t)
+	ctx := context.Background()
+	_ = service.ReceiveMessage(ctx, history.ChatInfo{ID: "c1", Kind: domain.ChatKindDirect}, incoming("m1", 10))
+	before := len(emitter.Names())
+
+	if err := service.RenameChat(ctx, history.ChatInfo{ID: "c1", Title: "Ana"}); err != nil {
+		t.Fatalf("erro ao renomear: %v", err)
+	}
+	_ = service.RenameChat(ctx, history.ChatInfo{ID: "c1", Title: "Ana"})
+	_ = service.RenameChat(ctx, history.ChatInfo{ID: "desconhecido", Title: "Bia"})
+
+	names := emitter.Names()[before:]
+	assertNames(t, names, "whatsapp.chat")
+	if got, _ := emitter.LastNamed("whatsapp.chat"); got.Data.(domain.Chat).Title != "Ana" {
+		t.Fatalf("evento sem o nome novo: %+v", got.Data)
+	}
+	chats, _ := service.ListChats(ctx)
+	if len(chats) != 1 {
+		t.Fatalf("renomear conversa desconhecida não cria conversa: %+v", chats)
+	}
+}
+
+func TestRenameUntitledAsksOnlyForChatsWithoutName(t *testing.T) {
+	service, emitter := newService(t)
+	ctx := context.Background()
+	_ = service.ImportChat(ctx, history.ChatInfo{ID: "sem", Kind: domain.ChatKindDirect}, 0, nil)
+	_ = service.ImportChat(ctx, history.ChatInfo{ID: "com", Title: "Bia", Kind: domain.ChatKindDirect}, 0, nil)
+	asked := []string{}
+
+	err := service.RenameUntitled(ctx, func(_ context.Context, info history.ChatInfo) history.ChatInfo {
+		asked = append(asked, info.ID)
+		return history.ChatInfo{ID: info.ID, Title: "+55 11 98888-8888", IsFallbackTitle: true}
+	})
+
+	if err != nil || len(asked) != 1 || asked[0] != "sem" {
+		t.Fatalf("só a conversa sem nome é renomeada: %v (%v)", asked, err)
+	}
+	if got, _ := emitter.LastNamed("whatsapp.chat"); got.Data.(domain.Chat).Title != "+55 11 98888-8888" {
+		t.Fatalf("evento sem o nome novo: %+v", got.Data)
+	}
+}
+
+func TestClearRemovesDownloadedFiles(t *testing.T) {
+	service, _ := newService(t)
+	path := service.Layout().MediaPath("c1", "m1", "a.txt")
+	_ = os.MkdirAll(filepath.Dir(path), 0o700)
+	_ = os.WriteFile(path, []byte("x"), 0o600)
+
+	if err := service.Clear(context.Background()); err != nil {
+		t.Fatalf("erro ao limpar: %v", err)
+	}
+
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("logout precisa apagar os arquivos baixados")
 	}
 }

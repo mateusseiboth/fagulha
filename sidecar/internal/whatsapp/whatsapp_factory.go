@@ -9,6 +9,7 @@ import (
 	"github.com/mateusseiboth/fagulha/sidecar/internal/chat"
 	"github.com/mateusseiboth/fagulha/sidecar/internal/database"
 	"github.com/mateusseiboth/fagulha/sidecar/internal/domain"
+	"github.com/mateusseiboth/fagulha/sidecar/internal/files"
 	"github.com/mateusseiboth/fagulha/sidecar/internal/history"
 )
 
@@ -31,6 +32,10 @@ func NewWhatsAppProvider(ctx context.Context, dataDir string, emitter domain.Emi
 		_ = db.Close()
 		return nil, fmt.Errorf("erro ao preparar cliente do WhatsApp: %w", err)
 	}
-	log.Printf("[SERVICE] WhatsApp pronto em %s", filepath.Join(dataDir, providerName))
-	return newWhatsAppProvider(client, chat.NewChatService(store, emitter, providerName), emitter), nil
+	folder := filepath.Join(dataDir, providerName)
+	log.Printf("[SERVICE] WhatsApp pronto em %s", folder)
+	chats := chat.NewChatService(store, emitter, providerName, files.NewLayout(folder))
+	p := newWhatsAppProvider(client, chats, emitter)
+	p.RenameUntitled(ctx)
+	return p, nil
 }

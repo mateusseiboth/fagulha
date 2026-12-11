@@ -5,12 +5,14 @@ import { PRESENCE_LABEL } from "@core/chat/preview";
 import type { RosterContact } from "@core/xmpp/stanzas/roster";
 import { Avatar } from "@components/ui/Avatar";
 import { cn } from "@lib/cn";
+import { useContactClients } from "@features/sidebar/useContactClients";
 import { useChatStore } from "@stores/useChatStore";
 import { useUiStore } from "@stores/useUiStore";
 import { matchesSearch } from "@features/sidebar/useConversationTitle";
 
 const ContactItem = ({ contact }: { contact: RosterContact }) => {
   const show = useChatStore((s) => summarizePresence(s.presences, contact.jid));
+  const clients = useContactClients(contact.jid);
   const status = useChatStore(
     (s) => Object.values(s.presences[contact.jid] ?? {}).find((p) => p.status)?.status,
   );
@@ -28,7 +30,7 @@ const ContactItem = ({ contact }: { contact: RosterContact }) => {
         show === "offline" && "opacity-55",
       )}
     >
-      <Avatar jid={contact.jid} name={contact.name} size="sm" show={show} />
+      <Avatar jid={contact.jid} name={contact.name} size="sm" show={show} clients={clients} />
       <div className="min-w-0">
         <p className="truncate text-sm">{contact.name}</p>
         <p className="truncate text-xs text-ink-500">{status ?? PRESENCE_LABEL[show]}</p>

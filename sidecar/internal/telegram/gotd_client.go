@@ -438,16 +438,7 @@ func (c *gotdClient) SendText(ctx context.Context, text chat.OutgoingText) (chat
 	if err != nil {
 		return chat.SentMessage{}, fmt.Errorf("erro ao enviar mensagem pelo Telegram: %w", err)
 	}
-	id, date, found := extractSent(result)
-	if !found {
-		return chat.SentMessage{}, fmt.Errorf("resposta de envio do Telegram sem id: %T", result)
-	}
-	return chat.SentMessage{
-		ID:        strconv.Itoa(id),
-		Timestamp: resolveTimestamp(date),
-		SenderID:  c.selfID(),
-		ChatKind:  peer.Kind,
-	}, nil
+	return c.buildSent(peer, result)
 }
 
 func buildSendRequest(peer peerRecord, text chat.OutgoingText) (*tg.MessagesSendMessageRequest, error) {

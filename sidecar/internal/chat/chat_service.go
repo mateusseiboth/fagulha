@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"time"
 
 	"github.com/mateusseiboth/fagulha/sidecar/internal/domain"
+	"github.com/mateusseiboth/fagulha/sidecar/internal/files"
 	"github.com/mateusseiboth/fagulha/sidecar/internal/history"
 	"github.com/mateusseiboth/fagulha/sidecar/internal/protocol"
 )
@@ -24,23 +26,87 @@ type ListMessagesParams struct {
 	Limit  int    `json:"limit"`
 }
 
+// TitleResolver names a chat again; it returns an empty title when it knows nothing new.
+type TitleResolver func(ctx context.Context, chat history.ChatInfo) history.ChatInfo
+
 type ChatService struct {
 	store   *history.HistoryStore
 	emitter domain.Emitter
 	prefix  string
+	layout  files.Layout
+	avatars *files.AvatarStore
 }
 
-// NewChatService binds the store to one provider; prefix names its events ("whatsapp.chat").
-func NewChatService(store *history.HistoryStore, emitter domain.Emitter, prefix string) *ChatService {
-	return &ChatService{store: store, emitter: emitter, prefix: prefix}
+// NewChatService binds the store to one provider; prefix names its events ("whatsapp.chat") and layout
+// is the provider folder where photos and media files go.
+func NewChatService(store *history.HistoryStore, emitter domain.Emitter, prefix string, layout files.Layout) *ChatService {
+	return &ChatService{
+		store:   store,
+		emitter: emitter,
+		prefix:  prefix,
+		layout:  layout,
+		avatars: files.NewAvatarStore(layout, time.Now),
+	}
 }
+
+func (s *ChatService) Layout() files.Layout { return s.layout }
+
+func (s *ChatService) Avatars() *files.AvatarStore { return s.avatars }
 
 func (s *ChatService) ListChats(ctx context.Context) ([]domain.Chat, error) {
 	chats, err := s.store.ListChats(ctx)
 	if err != nil {
 		return nil, serviceError("listar chats", err)
 	}
+	for i := range chats {
+		chats[i].AvatarPath = s.avatars.Find(chats[i].ID)
+	}
 	return chats, nil
+}
+
+// RenameChat applies a newly learned name to a chat already in the history and tells the UI. A chat
+// that is not in the history yet is left for the message that will create it.
+func (s *ChatService) RenameChat(ctx context.Context, info history.ChatInfo) error {
+	changed, err := s.store.RenameChat(ctx, info)
+	if errors.Is(err, history.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return serviceError("renomear chat", err)
+	}
+	if !changed {
+		return nil
+	}
+	return s.emitChat(ctx, info.ID)
+}
+
+// RenameUntitled asks resolve for a name for every chat still without one (empty or only the number).
+func (s *ChatService) RenameUntitled(ctx context.Context, resolve TitleResolver) error {
+	untitled, err := s.store.ListUntitledChats(ctx)
+	if err != nil {
+		return serviceError("listar chats sem nome", err)
+	}
+	for _, info := range untitled {
+		if err := s.RenameChat(ctx, resolve(ctx, info)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// NotifyChat emits the chat again, for changes outside the history such as a new photo.
+func (s *ChatService) NotifyChat(ctx context.Context, chatID string) {
+	err := s.emitChat(ctx, chatID)
+	if err != nil && !errors.Is(err, history.ErrNotFound) {
+		log.Printf("[SERVICE] erro ao avisar mudança do chat %s: %v", chatID, err)
+	}
+}
+
+func (s *ChatService) SetMediaPath(ctx context.Context, chatID, messageID, path string) error {
+	if err := s.store.SetMediaPath(ctx, chatID, messageID, path); err != nil {
+		return serviceError("gravar caminho da mídia", err)
+	}
+	return nil
 }
 
 func (s *ChatService) ListMessages(ctx context.Context, params ListMessagesParams) ([]domain.Message, error) {
@@ -142,9 +208,13 @@ func (s *ChatService) MarkRead(ctx context.Context, chatID string) error {
 	return s.emitChat(ctx, chatID)
 }
 
+// Clear wipes the history and the photos and files downloaded for the account.
 func (s *ChatService) Clear(ctx context.Context) error {
 	if err := s.store.Clear(ctx); err != nil {
 		return serviceError("limpar histórico", err)
+	}
+	if err := s.layout.Clear(); err != nil {
+		return serviceError("apagar arquivos baixados", err)
 	}
 	return nil
 }
@@ -168,9 +238,13 @@ func (s *ChatService) saveAndTouch(ctx context.Context, msg domain.Message, unre
 
 func (s *ChatService) emitChat(ctx context.Context, chatID string) error {
 	updated, err := s.store.FindChat(ctx, chatID)
+	if errors.Is(err, history.ErrNotFound) {
+		return err
+	}
 	if err != nil {
 		return serviceError("ler chat atualizado", err)
 	}
+	updated.AvatarPath = s.avatars.Find(chatID)
 	s.emitter.Emit(s.prefix+".chat", updated)
 	return nil
 }

@@ -6,6 +6,7 @@ import { Avatar } from "@components/ui/Avatar";
 import { IconButton } from "@components/ui/Button";
 import { useUiStore } from "@stores/useUiStore";
 import { useChatStore } from "@stores/useChatStore";
+import { useContactClients } from "@features/sidebar/useContactClients";
 import { LockToggle } from "@features/chat/LockToggle";
 import { useConversationTitle } from "@features/sidebar/useConversationTitle";
 
@@ -27,6 +28,7 @@ export const ChatHeader = ({
 }) => {
   const title = useConversationTitle(conversationId);
   const subtitle = useSubtitle(conversationId, kind);
+  const clients = useContactClients(conversationId);
   const searchOpen = useUiStore((s) => s.searchOpen);
   const setSearchOpen = useUiStore((s) => s.setSearchOpen);
   const galleryOpen = useUiStore((s) => s.galleryOpen);
@@ -39,6 +41,7 @@ export const ChatHeader = ({
     <header className="relative z-20 flex h-16 shrink-0 items-center gap-3 border-b border-ink-800 bg-ink-900/70 px-6 backdrop-blur-xl">
       <Avatar
         jid={conversationId}
+        clients={clients}
         name={title}
         group={kind === "group"}
         {...(show ? { show } : {})}

@@ -7,6 +7,7 @@ import {
   detectClientFamily,
   groupRecipientsByEncryption,
   resolveEncryption,
+  primaryClient,
 } from "@core/encryption/encryptionPolicy";
 
 describe("detectClientFamily", () => {
@@ -61,5 +62,15 @@ describe("groupRecipientsByEncryption", () => {
       { jid: "duda@q", clients: [] },
     ]);
     expect(grupos).toEqual({ encrypted: ["ana@q", "caio@q"], plain: ["bia@q", "duda@q"] });
+  });
+});
+
+describe("primaryClient", () => {
+  test("mostra o mais completo; desconhecido não tem selo", () => {
+    expect(primaryClient(["spark", "dino"])).toBe("dino");
+    expect(primaryClient(["dino", "fagulha", "spark"])).toBe("fagulha");
+    expect(primaryClient(["spark"])).toBe("spark");
+    expect(primaryClient(["other"])).toBeUndefined();
+    expect(primaryClient([])).toBeUndefined();
   });
 });

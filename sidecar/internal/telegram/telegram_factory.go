@@ -10,6 +10,7 @@ import (
 	"github.com/mateusseiboth/fagulha/sidecar/internal/chat"
 	"github.com/mateusseiboth/fagulha/sidecar/internal/database"
 	"github.com/mateusseiboth/fagulha/sidecar/internal/domain"
+	"github.com/mateusseiboth/fagulha/sidecar/internal/files"
 	"github.com/mateusseiboth/fagulha/sidecar/internal/history"
 )
 
@@ -43,6 +44,10 @@ func NewTelegramProvider(ctx context.Context, dataDir string, credentials Creden
 		_ = db.Close()
 		return nil, fmt.Errorf("erro ao preparar cliente do Telegram: %w", err)
 	}
-	log.Printf("[SERVICE] Telegram pronto em %s", filepath.Join(dataDir, providerName))
-	return newTelegramProvider(client, chat.NewChatService(store, emitter, providerName), emitter), nil
+	folder := filepath.Join(dataDir, providerName)
+	log.Printf("[SERVICE] Telegram pronto em %s", folder)
+	chats := chat.NewChatService(store, emitter, providerName, files.NewLayout(folder))
+	p := newTelegramProvider(client, chats, emitter)
+	p.RenameUntitled(ctx)
+	return p, nil
 }

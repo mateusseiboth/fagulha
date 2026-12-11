@@ -2,10 +2,12 @@ package whatsapp
 
 import (
 	"context"
+	"io"
 	"sync"
 
 	"github.com/mateusseiboth/fagulha/sidecar/internal/chat"
 	"github.com/mateusseiboth/fagulha/sidecar/internal/domain"
+	"github.com/mateusseiboth/fagulha/sidecar/internal/history"
 )
 
 // fakeClient stands in for whatsmeow: it never opens a socket.
@@ -22,6 +24,8 @@ type fakeClient struct {
 	closed      bool
 	lastText    chat.OutgoingText
 	lastRead    domain.Message
+	lastMedia   chat.OutgoingMedia
+	titles      map[string]string
 }
 
 func (f *fakeClient) HasSession() bool {
@@ -69,6 +73,25 @@ func (f *fakeClient) MarkRead(_ context.Context, msg domain.Message) error {
 	defer f.mu.Unlock()
 	f.lastRead = msg
 	return nil
+}
+
+func (f *fakeClient) SendMedia(_ context.Context, media chat.OutgoingMedia) (chat.SentMessage, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastMedia = media
+	return f.sent, f.sendErr
+}
+
+func (f *fakeClient) DownloadMedia(context.Context, domain.Message, io.Writer) error {
+	return chat.ErrMediaUnavailable
+}
+
+func (f *fakeClient) FetchAvatar(context.Context, string) ([]byte, error) { return nil, nil }
+
+func (f *fakeClient) ResolveChat(_ context.Context, info history.ChatInfo) history.ChatInfo {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return history.ChatInfo{ID: info.ID, Title: f.titles[info.ID]}
 }
 
 func (f *fakeClient) SetListener(Listener) {}

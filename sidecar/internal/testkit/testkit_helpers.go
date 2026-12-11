@@ -12,6 +12,7 @@ import (
 
 	"github.com/mateusseiboth/fagulha/sidecar/internal/chat"
 	"github.com/mateusseiboth/fagulha/sidecar/internal/database"
+	"github.com/mateusseiboth/fagulha/sidecar/internal/files"
 	"github.com/mateusseiboth/fagulha/sidecar/internal/history"
 	"github.com/mateusseiboth/fagulha/sidecar/internal/protocol"
 )
@@ -81,11 +82,11 @@ func NewHistoryStore(t *testing.T) *history.HistoryStore {
 	return store
 }
 
-// NewChatService builds a ChatService over a temp store, recording events.
+// NewChatService builds a ChatService over a temp store and a temp folder, recording events.
 func NewChatService(t *testing.T, prefix string) (*chat.ChatService, *RecordingEmitter) {
 	t.Helper()
 	emitter := &RecordingEmitter{}
-	return chat.NewChatService(NewHistoryStore(t), emitter, prefix), emitter
+	return chat.NewChatService(NewHistoryStore(t), emitter, prefix, files.NewLayout(t.TempDir())), emitter
 }
 
 func AssertCode(t *testing.T, err error, code protocol.Code) {

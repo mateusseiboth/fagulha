@@ -22,13 +22,14 @@ const (
 	ChatKindChannel ChatKind = "channel"
 )
 
-// MediaKind is the media category; files are never downloaded in this version.
+// MediaKind is the media category. Voice is a recorded voice note (PTT on WhatsApp).
 type MediaKind string
 
 const (
 	MediaKindImage    MediaKind = "image"
 	MediaKindSticker  MediaKind = "sticker"
 	MediaKindAudio    MediaKind = "audio"
+	MediaKindVoice    MediaKind = "voice"
 	MediaKindVideo    MediaKind = "video"
 	MediaKindDocument MediaKind = "document"
 )
@@ -48,10 +49,19 @@ type ReplyTo struct {
 	Text string `json:"text,omitempty"`
 }
 
+// Media describes an attachment. Thumbnail is the base64 JPEG preview that comes inside the message;
+// Path is the local file once downloaded or when this app sent it.
 type Media struct {
-	Kind     MediaKind `json:"kind"`
-	Mime     string    `json:"mime"`
-	FileName string    `json:"fileName,omitempty"`
+	Kind            MediaKind `json:"kind"`
+	Mime            string    `json:"mime"`
+	FileName        string    `json:"fileName,omitempty"`
+	Size            int64     `json:"size,omitempty"`
+	DurationSeconds int       `json:"durationSeconds,omitempty"`
+	Width           int       `json:"width,omitempty"`
+	Height          int       `json:"height,omitempty"`
+	Thumbnail       string    `json:"thumbnail,omitempty"`
+	Path            string    `json:"path,omitempty"`
+	Caption         string    `json:"caption,omitempty"`
 }
 
 type Message struct {
@@ -72,6 +82,7 @@ type Chat struct {
 	Kind        ChatKind `json:"kind"`
 	Unread      int      `json:"unread"`
 	LastMessage *Message `json:"lastMessage,omitempty"`
+	AvatarPath  string   `json:"avatarPath,omitempty"`
 }
 
 // Emitter publishes protocol events (lines without id) to the UI.

@@ -69,3 +69,10 @@ export const groupRecipientsByEncryption = (
   encrypted: recipients.filter((r) => canAllDecrypt(r.clients)).map((r) => r.jid),
   plain: recipients.filter((r) => !canAllDecrypt(r.clients)).map((r) => r.jid),
 });
+
+/** Ordem do selo na foto: o cliente mais completo que a pessoa está usando. */
+const BADGE_ORDER = [ClientFamily.FAGULHA, ClientFamily.DINO, ClientFamily.SPARK] as const;
+
+/** Programa que aparece no selo da foto. Cliente desconhecido não ganha selo. */
+export const primaryClient = (clients: readonly ClientFamily[]) =>
+  BADGE_ORDER.find((family) => clients.includes(family));

@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"strings"
 
 	"github.com/mateusseiboth/fagulha/sidecar/internal/domain"
@@ -11,10 +12,16 @@ import (
 	"github.com/mateusseiboth/fagulha/sidecar/internal/provider"
 )
 
-// Messenger is the network side of sending and acknowledging; each provider client implements it.
+// Messenger is the network side of sending, acknowledging and moving files; each provider client
+// implements it.
 type Messenger interface {
 	SendText(ctx context.Context, text OutgoingText) (SentMessage, error)
 	MarkRead(ctx context.Context, msg domain.Message) error
+	SendMedia(ctx context.Context, media OutgoingMedia) (SentMessage, error)
+	// DownloadMedia writes the file of msg to dst; ErrMediaUnavailable when the network no longer has it.
+	DownloadMedia(ctx context.Context, msg domain.Message, dst io.Writer) error
+	// FetchAvatar returns the profile photo as JPEG, or nil when the chat has none.
+	FetchAvatar(ctx context.Context, chatID string) ([]byte, error)
 }
 
 type OutgoingText struct {
@@ -44,7 +51,7 @@ type sendParams struct {
 	ReplyToID string `json:"replyToId"`
 }
 
-type markReadParams struct {
+type messageRefParams struct {
 	ChatID    string `json:"chatId"`
 	MessageID string `json:"messageId"`
 }
@@ -56,8 +63,11 @@ type messagingHandler struct {
 func NewMessagingHandlers(cfg MessagingConfig) provider.HandlerMap {
 	h := &messagingHandler{MessagingConfig: cfg}
 	return provider.HandlerMap{
-		"messages.send":     h.handleSend,
-		"messages.markRead": h.handleMarkRead,
+		"messages.send":      h.handleSend,
+		"messages.markRead":  h.handleMarkRead,
+		"messages.sendMedia": h.handleSendMedia,
+		"media.download":     h.handleDownload,
+		"avatar":             h.handleAvatar,
 	}
 }
 
@@ -72,7 +82,7 @@ func (h *messagingHandler) handleSend(ctx context.Context, raw json.RawMessage) 
 	if params.ChatID == "" || strings.TrimSpace(params.Text) == "" {
 		return nil, protocol.NewError(protocol.CodeInvalidRequest, "Escolha a conversa e escreva a mensagem.")
 	}
-	replyTo, err := h.findReply(ctx, params)
+	replyTo, err := h.findReply(ctx, params.ChatID, params.ReplyToID)
 	if err != nil {
 		return nil, err
 	}
@@ -81,17 +91,21 @@ func (h *messagingHandler) handleSend(ctx context.Context, raw json.RawMessage) 
 		return nil, provider.Fail("Mensagem não enviada. Tente de novo.", err)
 	}
 	msg := h.buildSentMessage(params, sent, replyTo)
-	if err := h.Service.RecordSent(ctx, history.ChatInfo{ID: params.ChatID, Kind: sent.ChatKind}, msg); err != nil {
+	if err := h.Service.RecordSent(ctx, buildChatInfo(params.ChatID, sent), msg); err != nil {
 		return nil, err
 	}
 	return msg, nil
 }
 
-func (h *messagingHandler) findReply(ctx context.Context, params sendParams) (*domain.Message, error) {
-	if params.ReplyToID == "" {
+func buildChatInfo(chatID string, sent SentMessage) history.ChatInfo {
+	return history.ChatInfo{ID: chatID, Kind: sent.ChatKind}
+}
+
+func (h *messagingHandler) findReply(ctx context.Context, chatID, replyToID string) (*domain.Message, error) {
+	if replyToID == "" {
 		return nil, nil
 	}
-	original, err := h.Service.FindMessage(ctx, params.ChatID, params.ReplyToID)
+	original, err := h.Service.FindMessage(ctx, chatID, replyToID)
 	if err != nil {
 		return nil, err
 	}
@@ -115,11 +129,19 @@ func buildReplyTo(original *domain.Message) *domain.ReplyTo {
 	if original == nil {
 		return nil
 	}
-	return &domain.ReplyTo{ID: original.ID, Text: original.Text}
+	return &domain.ReplyTo{ID: original.ID, Text: QuotedText(*original)}
+}
+
+// QuotedText is what a reply shows of the original: its text or, for a file, its caption.
+func QuotedText(original domain.Message) string {
+	if original.Text != "" || original.Media == nil {
+		return original.Text
+	}
+	return original.Media.Caption
 }
 
 func (h *messagingHandler) handleMarkRead(ctx context.Context, raw json.RawMessage) (any, error) {
-	params, err := protocol.DecodeParams[markReadParams](raw)
+	params, err := protocol.DecodeParams[messageRefParams](raw)
 	if err != nil {
 		return nil, err
 	}

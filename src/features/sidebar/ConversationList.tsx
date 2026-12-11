@@ -5,6 +5,7 @@ import { sortConversations, type Conversation } from "@core/chat/conversationRed
 import { formatListTime, previewOf } from "@core/chat/preview";
 import { Avatar } from "@components/ui/Avatar";
 import { cn } from "@lib/cn";
+import { useContactClients } from "@features/sidebar/useContactClients";
 import { useChatStore } from "@stores/useChatStore";
 import { useUiStore } from "@stores/useUiStore";
 import { matchesSearch, useConversationTitle } from "@features/sidebar/useConversationTitle";
@@ -12,6 +13,7 @@ import { matchesSearch, useConversationTitle } from "@features/sidebar/useConver
 const ConversationItem = ({ conversation }: { conversation: Conversation }) => {
   const title = useConversationTitle(conversation.id);
   const active = useChatStore((s) => s.activeId === conversation.id);
+  const clients = useContactClients(conversation.id);
   const show = useChatStore((s) =>
     conversation.kind === "direct" ? summarizePresence(s.presences, conversation.id) : undefined,
   );
@@ -32,6 +34,7 @@ const ConversationItem = ({ conversation }: { conversation: Conversation }) => {
     >
       <Avatar
         jid={conversation.id}
+        clients={clients}
         name={title}
         group={conversation.kind === "group"}
         {...(show ? { show } : {})}

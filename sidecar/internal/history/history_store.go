@@ -11,17 +11,21 @@ import (
 	"math"
 	"slices"
 
+	"github.com/mateusseiboth/fagulha/sidecar/internal/database"
 	"github.com/mateusseiboth/fagulha/sidecar/internal/domain"
 )
 
 // ErrNotFound is returned when a chat or message is not in the local history.
 var ErrNotFound = errors.New("registro não encontrado no histórico local")
 
-// ChatInfo is what a provider knows about a chat besides its messages.
+// ChatInfo is what a provider knows about a chat besides its messages. IsFallbackTitle marks a title
+// made up when no name was known (the formatted number): it fills an empty title but never replaces a
+// real name.
 type ChatInfo struct {
-	ID    string
-	Title string
-	Kind  domain.ChatKind
+	ID              string
+	Title           string
+	Kind            domain.ChatKind
+	IsFallbackTitle bool
 }
 
 type HistoryStore struct {
@@ -36,23 +40,46 @@ func (s *HistoryStore) Migrate(ctx context.Context) error {
 	if _, err := s.db.ExecContext(ctx, schema); err != nil {
 		return storeError("migrar histórico", err)
 	}
+	for _, added := range addedColumns {
+		if err := database.AddColumnWhenMissing(ctx, s.db, added.table, added.column, added.definition); err != nil {
+			return storeError("migrar histórico", err)
+		}
+	}
 	return nil
 }
 
+// SaveMessage inserts or updates a message. A new delivery of the same message never erases what was
+// learned later: the downloaded file and the preview stay.
 func (s *HistoryStore) SaveMessage(ctx context.Context, m domain.Message) error {
 	const query = `
 INSERT INTO fagulha_messages (chat_id, id, sender_id, sender_name, from_me, timestamp, text,
-	reply_to_id, reply_to_text, media_kind, media_mime, media_file_name)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	reply_to_id, reply_to_text, media_kind, media_mime, media_file_name, media_size, media_duration,
+	media_width, media_height, media_thumbnail, media_path, media_caption)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (chat_id, id) DO UPDATE SET
 	sender_id = excluded.sender_id, sender_name = excluded.sender_name, from_me = excluded.from_me,
 	timestamp = excluded.timestamp, text = excluded.text, reply_to_id = excluded.reply_to_id,
 	reply_to_text = excluded.reply_to_text, media_kind = excluded.media_kind,
-	media_mime = excluded.media_mime, media_file_name = excluded.media_file_name`
+	media_mime = excluded.media_mime, media_file_name = excluded.media_file_name,
+	media_size = excluded.media_size, media_duration = excluded.media_duration,
+	media_width = excluded.media_width, media_height = excluded.media_height,
+	media_thumbnail = COALESCE(excluded.media_thumbnail, fagulha_messages.media_thumbnail),
+	media_path = COALESCE(excluded.media_path, fagulha_messages.media_path),
+	media_caption = excluded.media_caption`
 	if _, err := s.db.ExecContext(ctx, query, buildMessageArgs(m)...); err != nil {
 		return storeError("salvar mensagem", err)
 	}
 	return nil
+}
+
+// SetMediaPath records where the file of a message was downloaded.
+func (s *HistoryStore) SetMediaPath(ctx context.Context, chatID, id, path string) error {
+	const query = `UPDATE fagulha_messages SET media_path = ?3 WHERE chat_id = ?1 AND id = ?2`
+	result, err := s.db.ExecContext(ctx, query, chatID, id, path)
+	if err != nil {
+		return storeError("gravar caminho da mídia", err)
+	}
+	return requireAffected(result, "gravar caminho da mídia", fmt.Sprintf("mensagem %s", id))
 }
 
 func (s *HistoryStore) FindMessage(ctx context.Context, chatID, id string) (domain.Message, error) {
@@ -127,17 +154,81 @@ func scanMessages(rows *sql.Rows) ([]domain.Message, error) {
 	return messages, nil
 }
 
-// SaveChat inserts the chat or updates it. An empty title never overwrites a known one.
+// SaveChat inserts the chat or updates it. The title follows RenameChat: an empty one never overwrites a
+// known title and a fallback never replaces a real name.
 func (s *HistoryStore) SaveChat(ctx context.Context, chat ChatInfo) error {
 	const query = `
-INSERT INTO fagulha_chats (id, title, kind) VALUES (?, ?, ?)
-ON CONFLICT (id) DO UPDATE SET
-	title = CASE WHEN excluded.title <> '' THEN excluded.title ELSE fagulha_chats.title END,
-	kind = excluded.kind`
-	if _, err := s.db.ExecContext(ctx, query, chat.ID, chat.Title, string(chat.Kind)); err != nil {
+INSERT INTO fagulha_chats (id, title, kind, title_fallback) VALUES (?, ?, ?, ?)
+ON CONFLICT (id) DO UPDATE SET kind = excluded.kind`
+	if _, err := s.db.ExecContext(ctx, query, chat.ID, chat.Title, string(chat.Kind), chat.IsFallbackTitle); err != nil {
 		return storeError("salvar chat", err)
 	}
+	if _, err := s.RenameChat(ctx, chat); err != nil {
+		return err
+	}
 	return nil
+}
+
+type storedTitle struct {
+	title      string
+	isFallback bool
+}
+
+// RenameChat changes the title of a chat already in the history and reports whether it changed.
+func (s *HistoryStore) RenameChat(ctx context.Context, chat ChatInfo) (bool, error) {
+	var current storedTitle
+	const read = `SELECT title, title_fallback FROM fagulha_chats WHERE id = ?`
+	err := s.db.QueryRowContext(ctx, read, chat.ID).Scan(&current.title, &current.isFallback)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, fmt.Errorf("chat %s: %w", chat.ID, ErrNotFound)
+	}
+	if err != nil {
+		return false, storeError("ler título do chat", err)
+	}
+	if !isBetterTitle(current, chat) {
+		return false, nil
+	}
+	const write = `UPDATE fagulha_chats SET title = ?2, title_fallback = ?3 WHERE id = ?1`
+	if _, err := s.db.ExecContext(ctx, write, chat.ID, chat.Title, chat.IsFallbackTitle); err != nil {
+		return false, storeError("renomear chat", err)
+	}
+	return true, nil
+}
+
+// isBetterTitle: a real name always wins over what is stored; a fallback only fills an empty or
+// another fallback title.
+func isBetterTitle(current storedTitle, next ChatInfo) bool {
+	if next.Title == "" || (next.Title == current.title && next.IsFallbackTitle == current.isFallback) {
+		return false
+	}
+	if !next.IsFallbackTitle {
+		return true
+	}
+	return current.title == "" || current.isFallback
+}
+
+// ListUntitledChats returns the chats still without a real name, to be named again when contacts or
+// the connection arrive.
+func (s *HistoryStore) ListUntitledChats(ctx context.Context) ([]ChatInfo, error) {
+	const query = `SELECT id, title, kind, title_fallback FROM fagulha_chats
+WHERE title = '' OR title_fallback = 1 ORDER BY id`
+	rows, err := s.db.QueryContext(ctx, query)
+	if err != nil {
+		return nil, storeError("listar chats sem nome", err)
+	}
+	defer func() { _ = rows.Close() }()
+	chats := []ChatInfo{}
+	for rows.Next() {
+		var chat ChatInfo
+		if err := rows.Scan(&chat.ID, &chat.Title, &chat.Kind, &chat.IsFallbackTitle); err != nil {
+			return nil, storeError("ler chat sem nome", err)
+		}
+		chats = append(chats, chat)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, storeError("percorrer chats sem nome", err)
+	}
+	return chats, nil
 }
 
 // TouchChat adds unreadDelta to the counter and moves the last message forward when the given one is
@@ -162,12 +253,16 @@ func (s *HistoryStore) execOnChat(ctx context.Context, action, query string, arg
 	if err != nil {
 		return storeError(action, err)
 	}
+	return requireAffected(result, action, fmt.Sprintf("chat %v", args[0]))
+}
+
+func requireAffected(result sql.Result, action, target string) error {
 	affected, err := result.RowsAffected()
 	if err != nil {
 		return storeError(action, err)
 	}
 	if affected == 0 {
-		return fmt.Errorf("chat %v: %w", args[0], ErrNotFound)
+		return fmt.Errorf("%s: %w", target, ErrNotFound)
 	}
 	return nil
 }

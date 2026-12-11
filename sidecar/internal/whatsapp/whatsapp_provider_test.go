@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/mateusseiboth/fagulha/sidecar/internal/chat"
@@ -328,4 +330,71 @@ func assertMessage(t *testing.T, got, want domain.Message) {
 	if string(gotJSON) != string(wantJSON) {
 		t.Fatalf("mensagem diferente\n got: %s\nwant: %s", gotJSON, wantJSON)
 	}
+}
+
+func TestChatRenamedUpdatesHistoryAndEmits(t *testing.T) {
+	p, emitter := newTestProvider(t, &fakeClient{})
+	p.OnMessage(history.ChatInfo{ID: anaChat.ID, Kind: domain.ChatKindDirect}, domain.Message{ID: "R1", ChatID: anaChat.ID, Timestamp: 1, Text: "oi"})
+
+	p.OnChatRenamed(history.ChatInfo{ID: anaChat.ID, Title: "Ana Paula", Kind: domain.ChatKindDirect})
+	p.OnChatRenamed(history.ChatInfo{ID: "desconhecido@s.whatsapp.net", Title: "Bia"})
+
+	last, _ := emitter.LastNamed("whatsapp.chat")
+	if last.Data.(domain.Chat).Title != "Ana Paula" {
+		t.Fatalf("evento sem nome novo: %+v", last.Data)
+	}
+	chats := call(t, p, "chats.list", "").([]domain.Chat)
+	if len(chats) != 1 {
+		t.Fatalf("nome de contato sem conversa não cria conversa: %+v", chats)
+	}
+}
+
+func TestRenameUntitledNamesStoredChatsWithoutTitle(t *testing.T) {
+	client := &fakeClient{titles: map[string]string{anaChat.ID: "Ana Paula"}}
+	p, _ := newTestProvider(t, client)
+	p.OnHistoryChat(history.ChatInfo{ID: anaChat.ID, Kind: domain.ChatKindDirect}, 0, nil)
+
+	p.OnNamesSynced()
+
+	chats := call(t, p, "chats.list", "").([]domain.Chat)
+	if chats[0].Title != "Ana Paula" {
+		t.Fatalf("conversa sem nome não foi nomeada: %+v", chats[0])
+	}
+}
+
+func TestPictureChangeDropsCachedPhotoAndEmits(t *testing.T) {
+	p, emitter := newTestProvider(t, &fakeClient{})
+	receive(t, p)
+	path, _ := p.chats.Avatars().Save(anaChat.ID, []byte("jpeg"))
+
+	p.OnPictureChanged(anaChat.ID)
+
+	if p.chats.Avatars().Find(anaChat.ID) != "" || path == "" {
+		t.Fatal("foto trocada precisa sair do cache")
+	}
+	last, _ := emitter.LastNamed("whatsapp.chat")
+	if last.Data.(domain.Chat).AvatarPath != "" {
+		t.Fatalf("evento ainda aponta a foto velha: %+v", last.Data)
+	}
+}
+
+func TestSendMediaGoesThroughClient(t *testing.T) {
+	client := &fakeClient{sent: chat.SentMessage{ID: "S9", Timestamp: 9, SenderID: me.ID, ChatKind: domain.ChatKindDirect}}
+	p, _ := connectedProvider(t, client)
+	file := writeTempFile(t, []byte("%PDF"))
+
+	got := call(t, p, "messages.sendMedia", `{"chatId":"`+anaChat.ID+`","path":"`+file+`","kind":"document","mime":"application/pdf"}`).(domain.Message)
+
+	if client.lastMedia.Media.Kind != domain.MediaKindDocument || got.ID != "S9" || got.Media.Path == "" {
+		t.Fatalf("envio de arquivo inesperado: %+v", got)
+	}
+}
+
+func writeTempFile(t *testing.T, data []byte) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "nota.pdf")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatalf("erro ao gravar arquivo: %v", err)
+	}
+	return filepath.ToSlash(path)
 }
