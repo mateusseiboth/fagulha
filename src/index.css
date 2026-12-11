@@ -76,31 +76,6 @@
   }
 }
 
-@keyframes confetti-fall {
-  from {
-    transform: translate3d(0, -10vh, 0) rotate(0deg);
-    opacity: 1;
-  }
-  to {
-    transform: translate3d(var(--drift), 110vh, 0) rotate(720deg);
-    opacity: 0.9;
-  }
-}
-
-@keyframes star-zoom {
-  from {
-    transform: translate(-50%, -50%) scale(0.2);
-    opacity: 0;
-  }
-  20% {
-    opacity: 1;
-  }
-  to {
-    transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(1.4);
-    opacity: 0;
-  }
-}
-
 html,
 body,
 #root {

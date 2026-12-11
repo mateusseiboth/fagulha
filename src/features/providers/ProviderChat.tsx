@@ -11,6 +11,8 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { collectProviderLinks, searchProviderMessages } from "@core/sidecar/providerMedia";
 import { isMuted } from "@core/sidecar/providerReducer";
@@ -43,6 +45,7 @@ import { openProviderMedia } from "@features/providers/providerViewer";
 import { useProviderMessages } from "@features/providers/useProviderMessages";
 
 const NO_MESSAGES: SidecarMessage[] = [];
+const KEEP_WHEN_HIDDEN = 60;
 const PROVIDER_NAME: Record<ExternalProvider, string> = {
   whatsapp: "WhatsApp",
   telegram: "Telegram",
@@ -67,13 +70,16 @@ const useContactStatus = (provider: ExternalProvider, chat: SidecarChat) => {
   const typing = useProviderStore((s) => s.typing[provider][chat.id]);
   const presence = useProviderStore((s) => s.presence[provider][chat.id]);
   const [now, setNow] = useState(() => performance.timeOrigin + performance.now());
+  // Relógio só enquanto alguém está digitando (para o aviso expirar). Antes cada uma das centenas
+  // de conversas da lista tinha um relógio próprio redesenhando a cada 5 s.
   useEffect(() => {
+    if (!typing) return;
     const timer = window.setInterval(
       () => setNow(performance.timeOrigin + performance.now()),
       5000,
     );
     return () => window.clearInterval(timer);
-  }, []);
+  }, [typing]);
   return describeContactStatus({
     ...(typing ? { typing } : {}),
     ...(presence ? { presence } : {}),
@@ -151,7 +157,48 @@ const ChatItem = ({ provider, chat }: { provider: ExternalProvider; chat: Sideca
   );
 };
 
+/**
+ * Lista virtualizada: só as conversas visíveis existem na tela. Com 300+ conversas, todas as fotos
+ * (640x640 no WhatsApp) eram decodificadas de uma vez e a tela passava de 360 MB.
+ */
+const VirtualChats = ({
+  provider,
+  chats,
+  scrollRef,
+}: {
+  provider: ExternalProvider;
+  chats: SidecarChat[];
+  scrollRef: React.RefObject<HTMLDivElement | null>;
+}) => {
+  // oxlint-disable-next-line react/incompatible-library -- sem React Compiler; ver MessageList
+  const virtualizer = useVirtualizer({
+    count: chats.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => 66,
+    getItemKey: (i) => chats[i]?.id ?? i,
+    overscan: 6,
+  });
+  return (
+    <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
+      {virtualizer.getVirtualItems().map((row) => {
+        const chat = chats[row.index];
+        if (!chat) return null;
+        return (
+          <div
+            key={row.key}
+            className="absolute top-0 left-0 w-full"
+            style={{ transform: `translateY(${row.start}px)`, height: row.size }}
+          >
+            <ChatItem provider={provider} chat={chat} />
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
 const ChatList = ({ provider }: { provider: ExternalProvider }) => {
+  const listRef = useRef<HTMLDivElement>(null);
   const order = useProviderStore((s) => s.data[provider].chatOrder);
   const chats = useProviderStore((s) => s.data[provider].chats);
   const account = useProviderStore((s) => s.data[provider].status.account);
@@ -186,7 +233,7 @@ const ChatList = ({ provider }: { provider: ExternalProvider }) => {
           className="selectable h-9 w-full rounded-xl bg-ink-800 px-3 text-sm placeholder:text-ink-500 outline-none focus:ring-2 focus:ring-brand-500/30"
         />
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         {archived.length > 0 ? (
           <button
             onClick={() => setShowArchived((v) => !v)}
@@ -204,9 +251,7 @@ const ChatList = ({ provider }: { provider: ExternalProvider }) => {
             As conversas aparecem aqui conforme chegam.
           </p>
         ) : null}
-        {visible.map((c) => (
-          <ChatItem key={c.id} provider={provider} chat={c} />
-        ))}
+        <VirtualChats provider={provider} chats={visible} scrollRef={listRef} />
       </div>
     </aside>
   );
@@ -507,6 +552,16 @@ const Conversation = ({ provider, chat }: { provider: ExternalProvider; chat: Si
   const status = useContactStatus(provider, chat);
 
   useEffect(() => void subscribePresence(provider, chat.id), [provider, chat.id]);
+
+  // Saiu da conversa: fica só o fim na memória e o histórico é pedido de novo ao voltar.
+  const queryClient = useQueryClient();
+  useEffect(
+    () => () => {
+      useProviderStore.getState().trimMessages(provider, chat.id, KEEP_WHEN_HIDDEN);
+      queryClient.removeQueries({ queryKey: ["provider-messages", provider, chat.id] });
+    },
+    [provider, chat.id, queryClient],
+  );
 
   useEffect(() => {
     const el = scrollRef.current;

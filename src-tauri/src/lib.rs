@@ -1,3 +1,4 @@
+mod bring_to_front;
 mod credentials;
 mod downloads;
 mod dropped_files;
@@ -8,7 +9,7 @@ mod tray;
 
 use tauri::{DragDropEvent, Manager, WindowEvent};
 
-const MAIN_WINDOW: &str = "main";
+pub(crate) const MAIN_WINDOW: &str = "main";
 
 /// Traz a janela principal de volta (bandeja, segunda instância, `/attention`).
 pub fn show_main_window(app: &tauri::AppHandle) {
@@ -25,7 +26,18 @@ fn exit_app(app: tauri::AppHandle) {
     app.exit(0);
 }
 
+/// Linux: o renderizador DMABUF do WebKitGTK faz a janela inteira piscar em alguns drivers de
+/// vídeo (problema conhecido de apps Tauri). Continua em Wayland; só muda como o WebKit entrega a
+/// imagem. Quem já definiu a variável manda.
+fn configure_webkit() {
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    }
+}
+
 pub fn run() {
+    configure_webkit();
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main_window(app)))
         .plugin(tauri_plugin_shell::init())
@@ -38,6 +50,7 @@ pub fn run() {
             credentials::load_password,
             credentials::delete_password,
             exit_app,
+            bring_to_front::bring_to_front,
             downloads::save_download,
             downloads::write_temp_file,
             dropped_files::read_dropped_file,

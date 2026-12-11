@@ -47,6 +47,41 @@ const previewSrc = (message: SidecarMessage) => {
   return media?.thumbnail ? `data:image/jpeg;base64,${media.thumbnail}` : undefined;
 };
 
+/**
+ * Miniatura por baixo e o arquivo por cima, aparecendo só quando terminou de carregar: trocar uma
+ * pela outra direto fazia a imagem piscar.
+ */
+const SmoothImage = ({ message, sticker }: { message: SidecarMessage; sticker: boolean }) => {
+  const [loaded, setLoaded] = useState(false);
+  const media = message.media;
+  const thumb = media?.thumbnail ? `data:image/jpeg;base64,${media.thumbnail}` : undefined;
+  const full = media?.path ? platform.fileUrl(media.path) : undefined;
+  return (
+    <span className="relative block">
+      {thumb && !(full && loaded) ? (
+        <img
+          src={thumb}
+          alt=""
+          className={cn("w-full object-cover", !sticker && "blur-[1px]")}
+          draggable={false}
+        />
+      ) : null}
+      {full ? (
+        <img
+          src={full}
+          alt=""
+          onLoad={() => setLoaded(true)}
+          className={cn(
+            "w-full object-cover transition-opacity duration-200",
+            thumb && !loaded ? "absolute inset-0 opacity-0" : "opacity-100",
+          )}
+          draggable={false}
+        />
+      ) : null}
+    </span>
+  );
+};
+
 /** Figurinha sem arquivo nem miniatura: aviso pequeno no lugar de um bloco vazio. */
 const StickerUnavailable = ({
   busy,
@@ -90,12 +125,7 @@ const VisualMedia = ({ provider, message, video }: MediaProps & { video?: boolea
       )}
     >
       {src && !(video && media?.path) ? (
-        <img
-          src={src}
-          alt=""
-          className={cn("w-full object-cover", !media?.path && !sticker && "blur-[1px]")}
-          draggable={false}
-        />
+        <SmoothImage message={message} sticker={sticker} />
       ) : (
         <span className="flex h-24 items-center justify-center text-xs opacity-70">
           {video ? "Vídeo" : "Imagem"}

@@ -30,6 +30,11 @@ const renderItem = (item: TimelineItem) =>
   (TIMELINE_VIEWS[item.kind] as (i: TimelineItem) => React.ReactNode)(item);
 
 /** Topo da conversa: carregando, botão para buscar mais antigas, ou o começo do histórico. */
+/** Altura fixa: a linha aparecer e sumir não empurra a lista (a tela "piscava"). */
+const HistoryTopFrame = ({ children }: { children: React.ReactNode }) => (
+  <div className="flex h-11 items-center justify-center">{children}</div>
+);
+
 const HistoryTop = ({
   loading,
   hasMore,
@@ -41,21 +46,28 @@ const HistoryTop = ({
 }) => {
   if (loading)
     return (
-      <div className="flex items-center justify-center gap-2 py-3 text-xs text-ink-500">
-        <Loader2 className="size-4 animate-spin" />
-        Buscando mensagens antigas
-      </div>
+      <HistoryTopFrame>
+        <span className="flex items-center gap-2 text-xs text-ink-500">
+          <Loader2 className="size-4 animate-spin" />
+          Buscando mensagens antigas
+        </span>
+      </HistoryTopFrame>
     );
-  if (!hasMore) return <p className="py-3 text-center text-xs text-ink-600">Começo da conversa</p>;
+  if (!hasMore)
+    return (
+      <HistoryTopFrame>
+        <p className="text-xs text-ink-600">Começo da conversa</p>
+      </HistoryTopFrame>
+    );
   return (
-    <div className="flex justify-center py-3">
+    <HistoryTopFrame>
       <button
         onClick={onLoad}
         className="rounded-full bg-ink-800 px-4 py-1.5 text-xs text-ink-300 hover:bg-ink-750 hover:text-ink-100"
       >
         Carregar mais antigas
       </button>
-    </div>
+    </HistoryTopFrame>
   );
 };
 

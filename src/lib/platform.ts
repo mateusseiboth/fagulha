@@ -6,7 +6,7 @@
 import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { getCurrentWindow, UserAttentionType } from "@tauri-apps/api/window";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { fileNameOf, mimeByName } from "@core/transfer/mimeByName";
 import { save } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -93,13 +93,9 @@ const createTauriPlatform = (): Platform => ({
     if (!granted) return;
     sendNotification({ title, body });
   },
-  bringToFront: async () => {
-    const window = getCurrentWindow();
-    await window.unminimize();
-    await window.show();
-    await window.setFocus();
-    await window.requestUserAttention(UserAttentionType.Critical);
-  },
+  // Windows: truque do AttachThreadInput no Rust (o SetForegroundWindow comum é bloqueado).
+  // Linux (Wayland): o GNOME só deixa pedir atenção; o Rust faz o melhor possível.
+  bringToFront: () => invoke("bring_to_front"),
   isFocused: () => getCurrentWindow().isFocused(),
   onQuitRequested: (handler) =>
     void listen(QUIT_EVENT, async () => {
