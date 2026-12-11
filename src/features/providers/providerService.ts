@@ -2,6 +2,7 @@
  * WhatsApp e Telegram: sobe o sidecar, liga os eventos à store e expõe as ações da tela.
  * Nada aqui toca o XMPP: são mundos separados, só dividem a janela.
  */
+import { shouldNotifyProviderMessage } from "@core/sidecar/providerNotify";
 import { buildNotificationTarget } from "@core/chat/notificationTarget";
 import type { PresenceInfo, TypingInfo } from "@core/sidecar/providerPresence";
 import { isMuted } from "@core/sidecar/providerReducer";
@@ -52,13 +53,14 @@ const isVisible = async (provider: ExternalProvider, chatId: string) =>
 
 const notifyMessage = async (provider: ExternalProvider, message: SidecarMessage) => {
   const chat = store().data[provider].chats[message.chatId];
-  // Silenciada ou arquivada na conta: o Fagulha respeita, como o app oficial.
-  if (
-    message.fromMe ||
-    (chat && (isMuted(chat) || chat.archived)) ||
-    (await isVisible(provider, message.chatId))
-  )
-    return;
+  const notify = shouldNotifyProviderMessage({
+    fromMe: message.fromMe,
+    muted: !!chat && isMuted(chat),
+    archived: !!chat?.archived,
+    externalVisible: useUiStore.getState().externalVisible,
+    onScreen: await isVisible(provider, message.chatId),
+  });
+  if (!notify) return;
   const title =
     chat?.kind === "direct" || !chat
       ? message.senderName
