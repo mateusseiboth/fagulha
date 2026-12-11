@@ -285,6 +285,8 @@ export const createXmppSession = (options: SessionOptions) => {
       lock: options.lockOf(conversationId),
       kind,
       clients: options.clientsOf(conversationId),
+      me: connection.me,
+      peer: conversationId,
     });
 
   const buildReply = (replyTo: ChatMessage | undefined) => {
@@ -449,7 +451,7 @@ export const createXmppSession = (options: SessionOptions) => {
     content: MessageContent;
   }) => {
     const server = connection.me.split("@")[1] ?? connection.me;
-    const groups = groupRecipientsByEncryption(recipients);
+    const groups = groupRecipientsByEncryption(recipients, connection.me);
     const batches = [
       { jids: groups.encrypted, encrypt: true },
       { jids: groups.plain, encrypt: false },

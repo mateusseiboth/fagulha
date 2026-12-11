@@ -22,11 +22,14 @@ export const LockToggle = ({
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const setLock = useChatStore((s) => s.setLock);
-  const { lock, encrypted } = useEffectiveEncryption(conversationId, kind);
+  const { lock, encrypted, available } = useEffectiveEncryption(conversationId, kind);
   const Icon = encrypted ? Lock : LockOpen;
 
   const close = useCallback(() => setOpen(false), []);
   useDismiss(ref, close, open);
+
+  // Só os usuários da lista restrita usam criptografia: para os demais o cadeado nem aparece.
+  if (!available) return null;
 
   return (
     <div ref={ref} className="relative">

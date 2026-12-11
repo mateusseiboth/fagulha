@@ -37,38 +37,60 @@ export const detectClientFamily = (info: {
   return match?.[0] ?? ClientFamily.OTHER;
 };
 
+/**
+ * Só estes usam e oferecem o cadeado (decisão do dono). Os demais mandam tudo aberto e nem veem a
+ * opção; continuam DECIFRANDO o que recebem, senão não leriam o que estes mandam.
+ */
+const CRYPTO_USERS = new Set([
+  "marcos@example.com",
+  "veronica@example.com",
+  "camila@example.com",
+]);
+
+export const isCryptoUser = (jid: string) =>
+  CRYPTO_USERS.has((jid.split("/")[0] ?? "").toLowerCase());
+
 const canAllDecrypt = (clients: readonly ClientFamily[]) =>
   clients.length > 0 && clients.every((c) => DECRYPTING_FAMILIES.has(c));
 
-type AutoRule = (clients: readonly ClientFamily[]) => boolean;
+type AutoRule = (clients: readonly ClientFamily[], peer: string) => boolean;
 
 const AUTO_RULES: Record<ConversationKind, AutoRule> = {
-  direct: canAllDecrypt,
+  // Automático cifra só entre quem usa criptografia.
+  direct: (clients, peer) => isCryptoUser(peer) && canAllDecrypt(clients),
   // Na sala não dá para saber quem vai ler (entra gente depois e lê pelo histórico).
   group: () => false,
 };
 
 const LOCK_RULES: Record<
   LockSetting,
-  (kind: ConversationKind, clients: readonly ClientFamily[]) => boolean
+  (kind: ConversationKind, clients: readonly ClientFamily[], peer: string) => boolean
 > = {
   encrypted: () => true,
   plain: () => false,
-  auto: (kind, clients) => AUTO_RULES[kind](clients),
+  auto: (kind, clients, peer) => AUTO_RULES[kind](clients, peer),
 };
 
 export const resolveEncryption = (input: {
   lock: LockSetting;
   kind: ConversationKind;
   clients: readonly ClientFamily[];
-}) => LOCK_RULES[input.lock](input.kind, input.clients);
+  /** Eu: quem não usa criptografia manda sempre aberto, mesmo com cadeado guardado. */
+  me: string;
+  peer: string;
+}) => isCryptoUser(input.me) && LOCK_RULES[input.lock](input.kind, input.clients, input.peer);
 
 export const groupRecipientsByEncryption = (
   recipients: ReadonlyArray<{ jid: string; clients: readonly ClientFamily[] }>,
-) => ({
-  encrypted: recipients.filter((r) => canAllDecrypt(r.clients)).map((r) => r.jid),
-  plain: recipients.filter((r) => !canAllDecrypt(r.clients)).map((r) => r.jid),
-});
+  me: string,
+) => {
+  const isEncrypted = (r: { jid: string; clients: readonly ClientFamily[] }) =>
+    isCryptoUser(me) && isCryptoUser(r.jid) && canAllDecrypt(r.clients);
+  return {
+    encrypted: recipients.filter(isEncrypted).map((r) => r.jid),
+    plain: recipients.filter((r) => !isEncrypted(r)).map((r) => r.jid),
+  };
+};
 
 /** Ordem do selo na foto: o cliente mais completo que a pessoa está usando. */
 const BADGE_ORDER = [ClientFamily.FAGULHA, ClientFamily.DINO, ClientFamily.SPARK] as const;

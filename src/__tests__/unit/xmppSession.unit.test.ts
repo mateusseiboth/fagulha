@@ -105,10 +105,12 @@ describe("handleStanza", () => {
 });
 
 describe("sendMessage", () => {
-  test("contato no Dino com cadeado automático recebe cifrado; a tela guarda o texto aberto", async () => {
-    const { session, sent } = makeSession({ clients: { "ana@q": ["dino"] } });
+  test("entre quem usa criptografia, automático no Dino vai cifrado; a tela guarda o texto aberto", async () => {
+    const { session, sent } = makeSession({
+      clients: { "camila@example.com": ["dino"] },
+    });
     const message = await session.sendMessage({
-      conversationId: "ana@q",
+      conversationId: "camila@example.com",
       kind: "direct",
       content: { kind: "text", text: "oi" },
     });
@@ -214,7 +216,7 @@ describe("sendMulticast", () => {
     const { session, sent } = makeSession({});
     await session.sendMulticast({
       recipients: [
-        { jid: "ana@q", clients: ["dino"] },
+        { jid: "camila@example.com", clients: ["dino"] },
         { jid: "bia@q", clients: ["spark"] },
       ],
       content: { kind: "text", text: "aviso geral" },
@@ -225,6 +227,23 @@ describe("sendMulticast", () => {
     expect(cifrado?.getChildText("body")?.startsWith("dinoenc:v2:")).toBe(true);
     expect(cifrado?.attrs.to).toBe("example.com");
     expect(aberto?.getChildText("body")).toBe("aviso geral");
+  });
+});
+
+describe("quem não usa criptografia", () => {
+  test("manda aberto mesmo para quem decifra", async () => {
+    const { connection, sent } = makeConnection();
+    const { session } = makeSession({
+      connection: { ...connection, me: "ana@example.com/fagulha" },
+      clients: { "camila@example.com": ["fagulha"] },
+      lock: "encrypted",
+    });
+    await session.sendMessage({
+      conversationId: "camila@example.com",
+      kind: "direct",
+      content: { kind: "text", text: "oi" },
+    });
+    expect(sent.at(-1)?.getChildText("body")).toBe("oi");
   });
 });
 
@@ -241,9 +260,11 @@ describe("atenção", () => {
   });
 
   test("para o Dino vai o corpo cifrado e o buzz junto", async () => {
-    const { session, sent } = makeSession({ clients: { "ana@q": ["dino"] } });
+    const { session, sent } = makeSession({
+      clients: { "camila@example.com": ["dino"] },
+    });
     await session.sendMessage({
-      conversationId: "ana@q",
+      conversationId: "camila@example.com",
       kind: "direct",
       content: { kind: "event", event: "attention" },
     });

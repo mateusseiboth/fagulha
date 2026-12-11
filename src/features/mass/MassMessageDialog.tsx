@@ -1,7 +1,8 @@
 import { Check, Loader2, Lock, LockOpen, Megaphone } from "lucide-react";
 import { useMemo, useState } from "react";
 import { findClientsOf, groupContacts } from "@core/chat/contacts";
-import { groupRecipientsByEncryption } from "@core/encryption/encryptionPolicy";
+import { groupRecipientsByEncryption, isCryptoUser } from "@core/encryption/encryptionPolicy";
+import { useAccountStore } from "@stores/useAccountStore";
 import { Button } from "@components/ui/Button";
 import { Dialog } from "@components/ui/Dialog";
 import { cn } from "@lib/cn";
@@ -25,7 +26,8 @@ export const MassMessageDialog = () => {
     jid,
     clients: findClientsOf(presences, jid, lastKnown),
   }));
-  const split = groupRecipientsByEncryption(recipients);
+  const me = useAccountStore((s) => s.me) ?? "";
+  const split = groupRecipientsByEncryption(recipients, me);
 
   const toggle = (jids: string[], on: boolean) =>
     setSelected((s) => {
@@ -100,12 +102,16 @@ export const MassMessageDialog = () => {
 
         <div className="flex items-center justify-between gap-3">
           <div className="flex gap-3 text-xs text-ink-400">
-            <span className="flex items-center gap-1">
-              <Lock className="size-3.5 text-ember-400" /> {split.encrypted.length} cifrado
-            </span>
-            <span className="flex items-center gap-1">
-              <LockOpen className="size-3.5" /> {split.plain.length} aberto
-            </span>
+            {isCryptoUser(me) ? (
+              <>
+                <span className="flex items-center gap-1">
+                  <Lock className="size-3.5 text-ember-400" /> {split.encrypted.length} cifrado
+                </span>
+                <span className="flex items-center gap-1">
+                  <LockOpen className="size-3.5" /> {split.plain.length} aberto
+                </span>
+              </>
+            ) : null}
             {sentTo ? (
               <span className="text-emerald-400">Enviado para {sentTo} pessoas.</span>
             ) : null}

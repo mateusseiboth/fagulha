@@ -13,8 +13,9 @@ Mensageiro desktop (Windows e Linux) para o Openfire da empresa, compatível com
   do Dino).
 - Histórico do servidor (MAM), carregado ao rolar para cima. Carbons: o que você manda pelo Dino
   aparece aqui e vice-versa.
-- **Cadeado por conversa** no protocolo do Dino custom (`dinoenc:v2`): automático (cifra para
-  quem usa Dino ou Fagulha, abre para quem usa Spark), sempre cifrar ou sem criptografia.
+- **Cadeado por conversa** no protocolo do Dino custom (`dinoenc:v2`), só para marcos, veronica e
+  camila: automático (cifra entre os três quando usam Dino ou Fagulha), sempre cifrar ou sem
+  criptografia. Os demais mandam aberto, sem a opção, e leem normalmente o que chega cifrado.
 - Resposta a mensagem (XEP-0461, com o mesmo fallback do Dino), blocos de código com realce,
   links clicáveis.
 - Figurinhas (`dinosticker:v1`): coleção local, adicionar por arquivo, arrastar ou colar, salvar
