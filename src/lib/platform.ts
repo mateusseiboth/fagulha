@@ -5,7 +5,9 @@
  */
 import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow, UserAttentionType } from "@tauri-apps/api/window";
+import { fileNameOf, mimeByName } from "@core/transfer/mimeByName";
 import { save } from "@tauri-apps/plugin-dialog";
 import { openPath, openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import {
@@ -15,6 +17,22 @@ import {
 } from "@tauri-apps/plugin-notification";
 
 const QUIT_EVENT = "fagulha://quit";
+
+/**
+ * Bytes do arquivo solto. O Rust só libera o caminho quando recebe o evento de soltar; se a página
+ * pedir antes dele, tenta de novo um instante depois.
+ */
+const readDroppedFile = async (path: string): Promise<File | undefined> => {
+  const read = () => invoke<ArrayBuffer>("read_dropped_file", { path });
+  const retry = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    return read().catch(() => undefined);
+  };
+  const bytes = await read().catch(retry);
+  if (!bytes) return undefined;
+  const name = fileNameOf(path);
+  return new File([bytes], name, { type: mimeByName(name) });
+};
 
 export interface Platform {
   readonly name: "tauri" | "browser";
@@ -41,6 +59,11 @@ export interface Platform {
   openWith(path: string): Promise<void>;
   /** Link de mensagem abre no navegador do sistema, nunca dentro do app. */
   openUrl(url: string): Promise<void>;
+  /**
+   * Arquivo arrastado do sistema para a janela. No app instalado o HTML NÃO recebe o arquivo
+   * (o WebKitGTK não entrega): vem pelo evento nativo, só com o caminho. Devolve o "desligar".
+   */
+  onFileDrop(handlers: { onHover(active: boolean): void; onDrop(files: File[]): void }): () => void;
   /** Pergunta onde salvar e grava uma cópia. `false` se o usuário cancelou. */
   saveAs(path: string, name: string): Promise<boolean>;
 }
@@ -81,6 +104,24 @@ const createTauriPlatform = (): Platform => ({
   openPath: (path) => openPath(path),
   revealPath: (path) => revealItemInDir(path),
   openWith: (path) => invoke("open_with", { path }),
+  onFileDrop: (handlers) => {
+    const stop = getCurrentWebview().onDragDropEvent(({ payload }) => {
+      const DRAG: Record<string, () => void> = {
+        enter: () => handlers.onHover(true),
+        over: () => handlers.onHover(true),
+        leave: () => handlers.onHover(false),
+        drop: () => {
+          handlers.onHover(false);
+          const paths = "paths" in payload ? payload.paths : [];
+          void Promise.all(paths.map(readDroppedFile)).then((files) =>
+            handlers.onDrop(files.filter((f): f is File => !!f)),
+          );
+        },
+      };
+      DRAG[payload.type]?.();
+    });
+    return () => void stop.then((unlisten) => unlisten());
+  },
   openUrl: (url) => openUrl(url),
   saveAs: async (path, name) => {
     const to = await save({ defaultPath: name });
@@ -124,6 +165,8 @@ const createBrowserPlatform = (): Platform => {
     openPath: async () => {},
     revealPath: async () => {},
     openWith: async () => {},
+    // No navegador o arrastar chega pelo HTML (tratado na própria tela).
+    onFileDrop: () => () => {},
     openUrl: async (url) => void window.open(url, "_blank", "noopener"),
     saveAs: async () => false,
   };

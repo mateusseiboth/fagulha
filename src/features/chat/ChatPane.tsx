@@ -1,5 +1,6 @@
 import { Upload } from "lucide-react";
-import { useRef, useState, type DragEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent } from "react";
+import { platform } from "@lib/platform";
 import { Logo } from "@components/ui/Logo";
 import { useComposerStore } from "@stores/useComposerStore";
 import { useChatStore } from "@stores/useChatStore";
@@ -30,6 +31,19 @@ const useFileDrop = (conversationId: string | undefined) => {
   const [dragging, setDragging] = useState(false);
   const depth = useRef(0);
   const addAttachments = useComposerStore((s) => s.addAttachments);
+
+  // App instalado: o arrastar do sistema vem pelo evento nativo (o HTML não recebe o arquivo).
+  useEffect(
+    () =>
+      platform.onFileDrop({
+        onHover: setDragging,
+        onDrop: (files) => {
+          const target = useChatStore.getState().activeId;
+          if (target && files.length > 0) useComposerStore.getState().addAttachments(target, files);
+        },
+      }),
+    [],
+  );
 
   const handlers = {
     onDragEnter: (event: DragEvent) => {

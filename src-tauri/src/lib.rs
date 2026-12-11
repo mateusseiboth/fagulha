@@ -1,10 +1,11 @@
 mod credentials;
 mod downloads;
+mod dropped_files;
 mod open_with;
 mod idle;
 mod tray;
 
-use tauri::{Manager, WindowEvent};
+use tauri::{DragDropEvent, Manager, WindowEvent};
 
 const MAIN_WINDOW: &str = "main";
 
@@ -38,19 +39,25 @@ pub fn run() {
             exit_app,
             downloads::save_download,
             downloads::copy_download,
+            dropped_files::read_dropped_file,
             open_with::open_with,
         ])
         .setup(|app| {
             tray::setup(app.handle())?;
             Ok(())
         })
-        // Fechar a janela só esconde: o chat continua conectado na bandeja, como o Spark e o Dino.
-        .on_window_event(|window, event| {
-            let WindowEvent::CloseRequested { api, .. } = event else {
-                return;
-            };
-            api.prevent_close();
-            let _ = window.hide();
+        .manage(dropped_files::DroppedFiles::default())
+        .on_window_event(|window, event| match event {
+            // Fechar a janela só esconde: o chat continua conectado na bandeja, como o Spark e o Dino.
+            WindowEvent::CloseRequested { api, .. } => {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+            // Arquivo solto na janela: libera a leitura desses caminhos para a página.
+            WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => {
+                window.state::<dropped_files::DroppedFiles>().allow(paths);
+            }
+            _ => {}
         })
         .run(tauri::generate_context!())
         .expect("erro ao iniciar o Fagulha");
