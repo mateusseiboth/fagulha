@@ -1,6 +1,14 @@
 import { Code2, Loader2, Paperclip, SendHorizontal, Smile, Sparkles, X } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type KeyboardEvent,
+} from "react";
+import { useDismiss } from "@hooks/useDismiss";
 import { previewOf } from "@core/chat/preview";
 import type { DinoEvent, MessageContent, StickerRef } from "@core/dino/dinoContent";
 import type { ConversationKind } from "@core/encryption/encryptionPolicy";
@@ -119,6 +127,9 @@ export const Composer = ({
   }, [text]);
 
   const togglePanel = (next: Panel) => setPanel((current) => (current === next ? undefined : next));
+  const panelRef = useRef<HTMLDivElement>(null);
+  const closePanel = useCallback(() => setPanel(undefined), []);
+  useDismiss(panelRef, closePanel, !!panel);
 
   const sendContent = (content: MessageContent) => {
     setNotice(undefined);
@@ -230,7 +241,7 @@ export const Composer = ({
       ) : null}
 
       <div className="relative flex items-end gap-1 rounded-3xl border border-ink-750 bg-ink-850 p-1.5 shadow-lg shadow-black/20 focus-within:border-brand-500/60">
-        <div className="relative">
+        <div ref={panel === "expressions" ? panelRef : undefined} className="relative">
           <IconButton
             active={panel === "expressions"}
             onClick={() => togglePanel("expressions")}
@@ -261,7 +272,7 @@ export const Composer = ({
             textareaRef.current?.focus();
           }}
         />
-        <div className="relative">
+        <div ref={panel === "effects" ? panelRef : undefined} className="relative">
           <IconButton
             active={panel === "effects"}
             onClick={() => togglePanel("effects")}

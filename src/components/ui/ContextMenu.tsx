@@ -1,3 +1,4 @@
+import { useDismiss } from "@hooks/useDismiss";
 import { useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@lib/cn";
@@ -22,17 +23,11 @@ export const ContextMenu = ({
 }) => {
   const ref = useRef<HTMLDivElement>(null);
 
+  useDismiss(ref, onClose);
+  // Menu de contexto também fecha quando a janela perde o foco.
   useEffect(() => {
-    const close = (event: Event) => !ref.current?.contains(event.target as Node) && onClose();
-    const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
-    window.addEventListener("mousedown", close);
-    window.addEventListener("keydown", onKey);
     window.addEventListener("blur", onClose);
-    return () => {
-      window.removeEventListener("mousedown", close);
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("blur", onClose);
-    };
+    return () => window.removeEventListener("blur", onClose);
   }, [onClose]);
 
   // Não deixa o menu sair da janela.

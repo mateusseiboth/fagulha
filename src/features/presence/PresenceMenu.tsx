@@ -1,5 +1,6 @@
+import { useDismiss } from "@hooks/useDismiss";
 import { Check } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { PRESENCE_LABEL } from "@core/chat/preview";
 import type { PresenceShow } from "@core/presence/presencePolicy";
 import { Avatar } from "@components/ui/Avatar";
@@ -25,13 +26,8 @@ export const PresenceMenu = () => {
   const openSettings = useSettingsStore((s) => s.openSettings);
   const [status, setStatus] = useState(manual.status ?? "");
 
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: MouseEvent) =>
-      !ref.current?.contains(event.target as Node) && setOpen(false);
-    window.addEventListener("mousedown", close);
-    return () => window.removeEventListener("mousedown", close);
-  }, [open]);
+  const close = useCallback(() => setOpen(false), []);
+  useDismiss(ref, close, open);
 
   const choose = (show: PresenceShow) =>
     setManual({ show, ...(status.trim() ? { status: status.trim() } : {}) });

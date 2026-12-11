@@ -1,5 +1,6 @@
+import { useDismiss } from "@hooks/useDismiss";
 import { Lock, LockOpen, Sparkles } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { ConversationKind, LockSetting } from "@core/encryption/encryptionPolicy";
 import { cn } from "@lib/cn";
 import { useChatStore } from "@stores/useChatStore";
@@ -24,13 +25,8 @@ export const LockToggle = ({
   const { lock, encrypted } = useEffectiveEncryption(conversationId, kind);
   const Icon = encrypted ? Lock : LockOpen;
 
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: MouseEvent) =>
-      !ref.current?.contains(event.target as Node) && setOpen(false);
-    window.addEventListener("mousedown", close);
-    return () => window.removeEventListener("mousedown", close);
-  }, [open]);
+  const close = useCallback(() => setOpen(false), []);
+  useDismiss(ref, close, open);
 
   return (
     <div ref={ref} className="relative">

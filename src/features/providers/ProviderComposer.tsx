@@ -1,5 +1,13 @@
+import { useDismiss } from "@hooks/useDismiss";
 import { Loader2, Mic, Paperclip, SendHorizontal, Smile, Square, Trash2, X } from "lucide-react";
-import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type KeyboardEvent,
+} from "react";
 import { sendKindOf } from "@core/sidecar/providerMedia";
 import type { ExternalProvider, SidecarMessage, StickerItem } from "@core/sidecar/sidecarTypes";
 import { fromBase64 } from "@core/encoding/base64";
@@ -99,6 +107,9 @@ export const ProviderComposer = ({
   const key = composerKey(provider, chatId);
   const [text, setText] = useState("");
   const [picker, setPicker] = useState(false);
+  const pickerRef = useRef<HTMLDivElement>(null);
+  const closePicker = useCallback(() => setPicker(false), []);
+  useDismiss(pickerRef, closePicker, picker);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string>();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -236,7 +247,7 @@ export const ProviderComposer = ({
           <RecordingBar startedAt={voice.startedAt} onStop={stopVoice} onCancel={voice.cancel} />
         ) : (
           <>
-            <div className="relative">
+            <div ref={pickerRef} className="relative">
               <IconButton
                 active={picker}
                 onClick={() => setPicker((v) => !v)}
