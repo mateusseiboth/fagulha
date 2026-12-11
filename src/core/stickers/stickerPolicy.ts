@@ -23,7 +23,10 @@ const MAX_PLAIN_BODY: Record<"true" | "false", number> = {
 export const maxInlineStickerBytes = ({ encrypt }: { encrypt: boolean }) =>
   bytesFittingBase64(MAX_PLAIN_BODY[`${encrypt}`] - HEADER_BYTES);
 
-export type StickerTransport = "inline" | "pubsub";
+/** Acima disso seriam dezenas de pedaços no PubSub (nó com 1000 itens para todas as figurinhas). */
+export const MAX_STICKER_BYTES = 10 * 1024 * 1024;
+
+export type StickerTransport = "inline" | "pubsub" | "too_large";
 
 export const chooseStickerTransport = ({
   size,
@@ -31,6 +34,9 @@ export const chooseStickerTransport = ({
 }: {
   size: number;
   encrypt: boolean;
-}): StickerTransport => (size <= maxInlineStickerBytes({ encrypt }) ? "inline" : "pubsub");
+}): StickerTransport => {
+  if (size > MAX_STICKER_BYTES) return "too_large";
+  return size <= maxInlineStickerBytes({ encrypt }) ? "inline" : "pubsub";
+};
 
 export { base64Length };

@@ -1,9 +1,14 @@
 import { Code2, Loader2, Paperclip, SendHorizontal, Smile, Sparkles, X } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import { previewOf } from "@core/chat/preview";
-import type { DinoEvent, MessageContent } from "@core/dino/dinoContent";
+import type { DinoEvent, MessageContent, StickerRef } from "@core/dino/dinoContent";
 import type { ConversationKind } from "@core/encryption/encryptionPolicy";
-import { chooseStickerTransport, maxInlineStickerBytes } from "@core/stickers/stickerPolicy";
+import {
+  chooseStickerTransport,
+  MAX_STICKER_BYTES,
+  type StickerTransport,
+} from "@core/stickers/stickerPolicy";
 import { IconButton } from "@components/ui/Button";
 import { cn } from "@lib/cn";
 import { platform } from "@lib/platform";
@@ -12,6 +17,7 @@ import { useAttachments, useComposerStore } from "@stores/useComposerStore";
 import { ExpressionPicker } from "@features/emoji/ExpressionPicker";
 import { AttachmentTray } from "@features/chat/AttachmentTray";
 import type { StoredSticker } from "@features/stickers/stickerLibrary";
+import { primeStickerCache } from "@features/stickers/usePubsubSticker";
 import { sendFiles } from "@features/transfer/fileActions";
 import { useEffectiveEncryption } from "@features/chat/useEffectiveEncryption";
 import { useSendMessage } from "@features/chat/useSendMessage";
@@ -32,6 +38,26 @@ const EFFECTS: Array<{ event: DinoEvent; label: string }> = [
 ];
 
 const TYPING_PAUSE_MS = 4000;
+
+/**
+ * Como cada figurinha vai: inline (o Dino entende) até ~570 KB com cadeado; acima, pedaços no
+ * PubSub do servidor e a mensagem leva só a referência (`dinosticker:v2`).
+ */
+const STICKER_REFS: Record<StickerTransport, (sticker: StoredSticker) => Promise<StickerRef>> = {
+  inline: async ({ mime, data }) => ({ source: "inline", mime, data }),
+  pubsub: async ({ mime, data }) => {
+    const session = getSession();
+    if (!session) throw new Error("Sem conexão. Tente de novo em instantes.");
+    return session.stickers.publish({ mime, data }).catch(() => {
+      throw new Error("Não foi possível enviar a figurinha. Tente de novo.");
+    });
+  },
+  too_large: async () => {
+    throw new Error(
+      `Esta figurinha passa de ${MAX_STICKER_BYTES / 1024 / 1024} MB. Use uma imagem menor.`,
+    );
+  },
+};
 
 type Panel = "expressions" | "effects" | undefined;
 
@@ -79,6 +105,7 @@ export const Composer = ({
   const send = useSendMessage();
   const typing = useTypingNotifier(conversationId, kind);
   const { encrypted } = useEffectiveEncryption(conversationId, kind);
+  const queryClient = useQueryClient();
 
   // Trocar de conversa remonta o Composer (key no ChatPane): texto e painel começam limpos.
   // Escolher "Responder" também foca, para já sair digitando.
@@ -123,17 +150,17 @@ export const Composer = ({
     typing.reset();
   };
 
-  const sendSticker = (sticker: StoredSticker) => {
+  const sendSticker = async (sticker: StoredSticker) => {
     setPanel(undefined);
-    if (chooseStickerTransport({ size: sticker.size, encrypt: encrypted }) !== "inline") {
-      const limitKb = Math.floor(maxInlineStickerBytes({ encrypt: encrypted }) / 1024);
-      setNotice(`Esta figurinha passa de ${limitKb} KB. Use uma imagem menor.`);
-      return;
-    }
-    sendContent({
-      kind: "sticker",
-      sticker: { source: "inline", mime: sticker.mime, data: sticker.data },
+    setNotice(undefined);
+    const transport = chooseStickerTransport({ size: sticker.size, encrypt: encrypted });
+    const ref = await STICKER_REFS[transport](sticker).catch((error: Error) => {
+      setNotice(error.message);
+      return undefined;
     });
+    if (!ref) return;
+    primeStickerCache(queryClient, ref, sticker);
+    sendContent({ kind: "sticker", sticker: ref });
   };
 
   const insertAtCursor = (insert: string) => {
@@ -213,7 +240,7 @@ export const Composer = ({
           </IconButton>
           {panel === "expressions" ? (
             <div className="absolute bottom-12 left-0 z-30">
-              <ExpressionPicker onEmoji={insertAtCursor} onSticker={sendSticker} />
+              <ExpressionPicker onEmoji={insertAtCursor} onSticker={(s) => void sendSticker(s)} />
             </div>
           ) : null}
         </div>

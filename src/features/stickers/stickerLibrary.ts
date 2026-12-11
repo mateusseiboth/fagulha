@@ -4,6 +4,7 @@
  */
 import { createStore, del, entries, set } from "idb-keyval";
 import { fromBase64, toBase64 } from "@core/encoding/base64";
+import { sha256Hex } from "@core/encoding/sha256";
 
 export interface StoredSticker {
   hash: string;
@@ -14,11 +15,6 @@ export interface StoredSticker {
 }
 
 const store = createStore("fagulha-stickers", "stickers");
-
-const sha256Hex = async (bytes: Uint8Array<ArrayBuffer>) =>
-  Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (b) =>
-    b.toString(16).padStart(2, "0"),
-  ).join("");
 
 const saveBytes = async (bytes: Uint8Array<ArrayBuffer>, mime: string): Promise<StoredSticker> => {
   const sticker: StoredSticker = {

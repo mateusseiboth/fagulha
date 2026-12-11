@@ -5,6 +5,7 @@
  * nos testes) e devolve tudo por um `SessionSink`. Decisão de cadeado, formato do Dino e
  * stanzas ficam nos módulos próprios; aqui só se compõe.
  */
+import { createStickerPubsub } from "@core/stickers/stickerPubsub";
 import type { Element } from "@xmpp/xml";
 import type { ChatContent } from "@core/chat/chatContent";
 import {
@@ -476,7 +477,14 @@ export const createXmppSession = (options: SessionOptions) => {
     );
   };
 
+  /** Pedaço de 700 KB numa rede lenta passa dos 30 s padrão. */
+  const stickers = createStickerPubsub({
+    me: connection.me,
+    request: (iq) => connection.request(iq, 120_000),
+  });
+
   return {
+    stickers,
     ping,
     start,
     handleStanza,

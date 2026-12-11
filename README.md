@@ -18,7 +18,8 @@ Mensageiro desktop (Windows e Linux) para o Openfire da empresa, compatível com
 - Resposta a mensagem (XEP-0461, com o mesmo fallback do Dino), blocos de código com realce,
   links clicáveis.
 - Figurinhas (`dinosticker:v1`): coleção local, adicionar por arquivo, arrastar ou colar, salvar
-  figurinha recebida.
+  figurinha recebida. As grandes (acima de ~570 KB, até 10 MB) vão em pedaços pelo PubSub do
+  servidor (`dinosticker:v2`), que só o Fagulha lê por enquanto.
 - Efeitos `/attention` (traz a janela para frente, mesmo minimizada), `/party` e `/space`.
 - Alertas do servidor (mensagens `headline`) em banner e notificação.
 - Mensagem em massa (XEP-0033): separa sozinho quem recebe cifrado de quem recebe aberto.

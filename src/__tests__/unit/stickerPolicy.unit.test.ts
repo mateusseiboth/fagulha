@@ -8,6 +8,7 @@ import {
   chooseStickerTransport,
   maxInlineStickerBytes,
   MAX_STANZA_BYTES,
+  MAX_STICKER_BYTES,
   STANZA_OVERHEAD_BYTES,
 } from "@core/stickers/stickerPolicy";
 
@@ -39,5 +40,11 @@ describe("chooseStickerTransport", () => {
   });
   test("não cabe: vai por referência no PubSub", () => {
     expect(chooseStickerTransport({ size: 2_000_000, encrypt: false })).toBe("pubsub");
+  });
+  test("acima de 10 MB é grande demais (seriam dezenas de pedaços no servidor)", () => {
+    expect(chooseStickerTransport({ size: MAX_STICKER_BYTES, encrypt: true })).toBe("pubsub");
+    expect(chooseStickerTransport({ size: MAX_STICKER_BYTES + 1, encrypt: true })).toBe(
+      "too_large",
+    );
   });
 });
