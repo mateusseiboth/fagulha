@@ -3,6 +3,7 @@
  * Nada aqui toca o XMPP: são mundos separados, só dividem a janela.
  */
 import type { PresenceInfo, TypingInfo } from "@core/sidecar/providerPresence";
+import { isMuted } from "@core/sidecar/providerReducer";
 import { SidecarError } from "@core/sidecar/sidecarClient";
 import type {
   ExternalProvider,
@@ -10,6 +11,7 @@ import type {
   SidecarChat,
   SidecarMessage,
   MediaKind,
+  StickerItem,
 } from "@core/sidecar/sidecarTypes";
 import { platform } from "@lib/platform";
 import { useProviderStore } from "@stores/useProviderStore";
@@ -48,8 +50,14 @@ const isVisible = async (provider: ExternalProvider, chatId: string) =>
   (await platform.isFocused());
 
 const notifyMessage = async (provider: ExternalProvider, message: SidecarMessage) => {
-  if (message.fromMe || (await isVisible(provider, message.chatId))) return;
   const chat = store().data[provider].chats[message.chatId];
+  // Silenciada ou arquivada na conta: o Fagulha respeita, como o app oficial.
+  if (
+    message.fromMe ||
+    (chat && (isMuted(chat) || chat.archived)) ||
+    (await isVisible(provider, message.chatId))
+  )
+    return;
   const title =
     chat?.kind === "direct" || !chat
       ? message.senderName
@@ -74,6 +82,8 @@ const EVENT_HANDLERS: Record<string, (provider: ExternalProvider, data: unknown)
   },
   chat: (provider, data) => store().setChats(provider, [data as SidecarChat]),
   qr: (provider, data) => store().setQr(provider, (data as { code: string }).code),
+  // A lista de figurinhas da conta mudou: a tela pede de novo.
+  stickers: (provider) => stickerListeners.forEach((listener) => listener(provider)),
   typing: (provider, data) => {
     const { chatId, senderName, state } = data as {
       chatId: string;
@@ -254,6 +264,13 @@ export const shouldAutoDownload = (message: SidecarMessage) =>
   AUTO_DOWNLOAD_KINDS.has(message.media.kind) &&
   (message.media.size ?? 0) <= AUTO_DOWNLOAD_MAX_BYTES;
 
+/** Põe qualquer download na mesma fila de 3 (mídia de mensagem e figurinha da conta). */
+export const enqueueDownload = <T>(task: () => Promise<T>) =>
+  new Promise<T | undefined>((resolve) => {
+    autoQueue.push(() => task().then(resolve, () => resolve(undefined)));
+    pumpAuto();
+  });
+
 /** Baixa em segundo plano (fila de 3), uma vez por mensagem. */
 export const autoDownload = (provider: ExternalProvider, message: SidecarMessage) => {
   const key = `${provider}:${message.chatId}:${message.id}`;
@@ -356,4 +373,34 @@ export const forwardMessage = async (
     toChatId,
   });
   store().addMessages(provider, [message]);
+};
+
+// ── Figurinhas da conta ─────────────────────────────────────────────────────────
+
+const stickerListeners = new Set<(provider: ExternalProvider) => void>();
+
+export const onStickersChanged = (listener: (provider: ExternalProvider) => void) => {
+  stickerListeners.add(listener);
+  return () => void stickerListeners.delete(listener);
+};
+
+export const listAccountStickers = (provider: ExternalProvider) =>
+  call<StickerItem[]>(provider, "stickers.list");
+
+export const downloadAccountSticker = async (provider: ExternalProvider, id: string) =>
+  (await call<{ path: string }>(provider, "stickers.download", { id })).path;
+
+export const sendAccountSticker = async (
+  provider: ExternalProvider,
+  chatId: string,
+  id: string,
+  replyToId?: string,
+) => {
+  const message = await call<SidecarMessage>(provider, "stickers.send", {
+    chatId,
+    id,
+    ...(replyToId ? { replyToId } : {}),
+  });
+  store().addMessages(provider, [message]);
+  return message;
 };

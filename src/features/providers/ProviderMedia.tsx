@@ -47,11 +47,40 @@ const previewSrc = (message: SidecarMessage) => {
   return media?.thumbnail ? `data:image/jpeg;base64,${media.thumbnail}` : undefined;
 };
 
+/** Figurinha sem arquivo nem miniatura: aviso pequeno no lugar de um bloco vazio. */
+const StickerUnavailable = ({
+  busy,
+  error,
+  onRetry,
+}: {
+  busy: boolean;
+  error?: string;
+  onRetry: () => void;
+}) => (
+  <button
+    onClick={onRetry}
+    className="flex items-center gap-2 rounded-xl bg-ink-800 px-3 py-2 text-xs text-ink-400 hover:text-ink-200"
+  >
+    {busy ? <Loader2 className="size-3.5 animate-spin" /> : null}
+    {error ? "Figurinha indisponível" : "Figurinha"}
+  </button>
+);
+
 const VisualMedia = ({ provider, message, video }: MediaProps & { video?: boolean }) => {
   const { busy, error, open } = useOpen({ provider, message });
   useEffect(() => autoDownload(provider, message), [provider, message]);
   const src = previewSrc(message);
-  const sticker = message.media?.kind === "sticker";
+  const media = message.media;
+  const sticker = media?.kind === "sticker";
+
+  if (sticker && !src)
+    return (
+      <StickerUnavailable busy={busy} {...(error ? { error } : {})} onRetry={() => void open()} />
+    );
+  // Figurinha animada do Telegram vem em vídeo (WebM): toca em loop, sem som, como no app.
+  if (sticker && media?.path && media.mime.startsWith("video/"))
+    return <video src={src} autoPlay loop muted playsInline className="max-h-40 max-w-40" />;
+
   return (
     <button
       onClick={() => void open()}
@@ -60,15 +89,15 @@ const VisualMedia = ({ provider, message, video }: MediaProps & { video?: boolea
         sticker ? "max-w-40" : "w-64 rounded-xl bg-black/20",
       )}
     >
-      {src && !(video && message.media?.path) ? (
+      {src && !(video && media?.path) ? (
         <img
           src={src}
           alt=""
-          className={cn("w-full object-cover", !message.media?.path && !sticker && "blur-[1px]")}
+          className={cn("w-full object-cover", !media?.path && !sticker && "blur-[1px]")}
           draggable={false}
         />
       ) : (
-        <span className="flex h-40 items-center justify-center text-xs opacity-70">
+        <span className="flex h-24 items-center justify-center text-xs opacity-70">
           {video ? "Vídeo" : "Imagem"}
         </span>
       )}

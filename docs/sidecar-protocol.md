@@ -217,3 +217,52 @@ Ao conectar, o sidecar se anuncia como disponível (sem isso o WhatsApp não man
 | `<p>.typing`   | `{ chatId, senderId, senderName, state: "composing" \| "recording" \| "paused" }`             |
 | `<p>.presence` | `{ chatId, online: boolean, lastSeen?: number }` (epoch ms)                                   |
 | `<p>.message`  | também para mensagem ATUALIZADA (status, reação, edição, apagada): mesmo `id`, a UI substitui |
+
+## Extensão 4: figurinhas da conta (WhatsApp e Telegram)
+
+As figurinhas da PRÓPRIA conta, como no WhatsApp Web e no Telegram Desktop.
+
+```ts
+interface StickerItem {
+  id: string; // estável: WhatsApp = fileSha256 em hex; Telegram = id do documento
+  group: "favorite" | "recent" | "set";
+  setTitle?: string; // nome do pacote (Telegram)
+  mime: string; // image/webp (estática) ou video/webm / application/x-tgsticker
+  animated?: boolean;
+  width?: number;
+  height?: number;
+  path?: string; // já baixada
+  thumbnail?: string; // JPEG/WebP base64 pequeno, se houver
+}
+```
+
+| Método                  | Params                       | Result                                                       |
+| ----------------------- | ---------------------------- | ------------------------------------------------------------ |
+| `<p>.stickers.list`     | —                            | `StickerItem[]` (favoritas, depois recentes, depois pacotes) |
+| `<p>.stickers.download` | `{ id }`                     | `{ path }` em `<data-dir>/<p>/stickers/`                     |
+| `<p>.stickers.send`     | `{ chatId, id, replyToId? }` | `Message`                                                    |
+
+- **WhatsApp**: favoritas pela sincronização de estado do app (`StickerAction` com `isFavorite`, coleção
+  sincronizada ao conectar); recentes = figurinhas que eu mandei ou recebi (histórico local, mais
+  recentes primeiro, sem repetir pelo `fileSha256`). Enviar reaproveita a mídia já existente no
+  servidor (url/directPath/mediaKey guardados), sem novo upload.
+- **Telegram**: `messages.getFavedStickers`, `messages.getRecentStickers` e os pacotes instalados
+  (`messages.getAllStickers` + `messages.getStickerSet`). Enviar pelo documento (`InputDocument`).
+- Evento `<p>.stickers` sem dados quando a lista mudar (a UI pede `stickers.list` de novo).
+
+## Extensão 5: silenciadas e arquivadas
+
+```ts
+interface Chat {
+  // ...campos anteriores
+  /** Silenciada na conta (WhatsApp: mute do app state; Telegram: notify_settings.mute_until). */
+  muted?: boolean;
+  /** Até quando, epoch ms; ausente = para sempre. */
+  mutedUntil?: number;
+  /** Arquivada na conta (WhatsApp: archive do app state; Telegram: pasta de arquivadas). */
+  archived?: boolean;
+}
+```
+
+- Mudou na conta (inclusive pelo celular): emite `<p>.chat` com o valor novo.
+- `mutedUntil` no passado vale como não silenciada.

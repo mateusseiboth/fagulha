@@ -5,6 +5,7 @@ import {
   applyMessages,
   emptyProviderState,
   totalUnread,
+  isMuted,
 } from "@core/sidecar/providerReducer";
 import type { SidecarMessage } from "@core/sidecar/sidecarTypes";
 
@@ -60,5 +61,37 @@ describe("providerReducer", () => {
     ]);
     expect(s.messages.c1).toHaveLength(1);
     expect(s.messages.c2).toHaveLength(1);
+  });
+});
+
+describe("silenciadas e arquivadas", () => {
+  const agora = 1_000_000;
+
+  test("silenciada não notifica; prazo vencido volta a valer", () => {
+    expect(isMuted({ id: "a", title: "A", kind: "group", unread: 0, muted: true }, agora)).toBe(
+      true,
+    );
+    expect(
+      isMuted(
+        { id: "a", title: "A", kind: "group", unread: 0, muted: true, mutedUntil: agora + 1 },
+        agora,
+      ),
+    ).toBe(true);
+    expect(
+      isMuted(
+        { id: "a", title: "A", kind: "group", unread: 0, muted: true, mutedUntil: agora - 1 },
+        agora,
+      ),
+    ).toBe(false);
+    expect(isMuted({ id: "a", title: "A", kind: "group", unread: 0 }, agora)).toBe(false);
+  });
+
+  test("não lidas do ícone ignoram silenciadas e arquivadas", () => {
+    const s = applyChats(emptyProviderState(), [
+      { id: "a", title: "A", kind: "direct", unread: 2 },
+      { id: "b", title: "B", kind: "group", unread: 1142, muted: true },
+      { id: "c", title: "C", kind: "channel", unread: 19734, archived: true },
+    ]);
+    expect(totalUnread(s, agora)).toBe(2);
   });
 });

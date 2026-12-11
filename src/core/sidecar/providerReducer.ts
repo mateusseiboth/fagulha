@@ -51,5 +51,12 @@ export const applyMessages = (
   return { ...state, messages: sorted };
 };
 
-export const totalUnread = (state: ProviderData) =>
-  Object.values(state.chats).reduce((sum, c) => sum + c.unread, 0);
+/** Silenciada pela conta; prazo vencido volta a valer. */
+export const isMuted = (chat: SidecarChat, now = Date.now()) =>
+  !!chat.muted && (chat.mutedUntil === undefined || chat.mutedUntil > now);
+
+/** O número do ícone, como no WhatsApp: silenciada e arquivada não entram. */
+export const totalUnread = (state: ProviderData, now = Date.now()) =>
+  Object.values(state.chats)
+    .filter((c) => !c.archived && !isMuted(c, now))
+    .reduce((sum, c) => sum + c.unread, 0);

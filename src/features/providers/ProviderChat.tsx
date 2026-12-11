@@ -1,6 +1,19 @@
-import { Check, CheckCheck, Forward, Images, LogOut, Search, Users, X } from "lucide-react";
+import {
+  Archive,
+  ArrowLeft,
+  BellOff,
+  Check,
+  CheckCheck,
+  Forward,
+  Images,
+  LogOut,
+  Search,
+  Users,
+  X,
+} from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { collectProviderLinks, searchProviderMessages } from "@core/sidecar/providerMedia";
+import { isMuted } from "@core/sidecar/providerReducer";
 import { formatListTime, formatMessageTime } from "@core/chat/preview";
 import type {
   ExternalProvider,
@@ -119,9 +132,17 @@ const ChatItem = ({ provider, chat }: { provider: ExternalProvider; chat: Sideca
               ? status
               : `${chat.lastMessage?.fromMe ? "Você: " : ""}${previewOf(chat.lastMessage)}`}
           </p>
+          {isMuted(chat) ? (
+            <BellOff className="size-3.5 shrink-0 text-ink-500" aria-label="Silenciada" />
+          ) : null}
           {chat.unread > 0 ? (
-            <span className="min-w-5 rounded-full bg-brand-500 px-1.5 text-center text-[11px] leading-5 font-semibold text-white">
-              {chat.unread}
+            <span
+              className={cn(
+                "min-w-5 rounded-full px-1.5 text-center text-[11px] leading-5 font-semibold",
+                isMuted(chat) ? "bg-ink-700 text-ink-300" : "bg-brand-500 text-white",
+              )}
+            >
+              {chat.unread > 999 ? "999+" : chat.unread}
             </span>
           ) : null}
         </div>
@@ -136,12 +157,15 @@ const ChatList = ({ provider }: { provider: ExternalProvider }) => {
   const account = useProviderStore((s) => s.data[provider].status.account);
   const [search, setSearch] = useState("");
   const term = search.trim().toLocaleLowerCase("pt-BR");
-  const visible = order
+  const [showArchived, setShowArchived] = useState(false);
+  const matching = order
     .map((id) => chats[id])
     .filter(
       (c): c is SidecarChat =>
         !!c && (!term || titleOf(c).toLocaleLowerCase("pt-BR").includes(term)),
     );
+  const archived = matching.filter((c) => c.archived);
+  const visible = matching.filter((c) => !!c.archived === showArchived);
 
   return (
     <aside className="flex w-[320px] shrink-0 flex-col border-r border-ink-800 bg-ink-900">
@@ -163,6 +187,18 @@ const ChatList = ({ provider }: { provider: ExternalProvider }) => {
         />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+        {archived.length > 0 ? (
+          <button
+            onClick={() => setShowArchived((v) => !v)}
+            className="mb-1 flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left text-sm text-ink-300 hover:bg-ink-800"
+          >
+            <span className="flex size-10 items-center justify-center rounded-full bg-ink-800 text-ink-400">
+              {showArchived ? <ArrowLeft className="size-4" /> : <Archive className="size-4" />}
+            </span>
+            <span className="flex-1">{showArchived ? "Voltar às conversas" : "Arquivadas"}</span>
+            {showArchived ? null : <span className="text-xs text-ink-500">{archived.length}</span>}
+          </button>
+        ) : null}
         {visible.length === 0 ? (
           <p className="px-6 pt-16 text-center text-sm text-ink-500">
             As conversas aparecem aqui conforme chegam.

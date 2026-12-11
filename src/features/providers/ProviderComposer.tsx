@@ -1,7 +1,7 @@
 import { Loader2, Mic, Paperclip, SendHorizontal, Smile, Square, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import { sendKindOf } from "@core/sidecar/providerMedia";
-import type { ExternalProvider, SidecarMessage } from "@core/sidecar/sidecarTypes";
+import type { ExternalProvider, SidecarMessage, StickerItem } from "@core/sidecar/sidecarTypes";
 import { fromBase64 } from "@core/encoding/base64";
 import { IconButton } from "@components/ui/Button";
 import { cn } from "@lib/cn";
@@ -10,7 +10,12 @@ import { useAttachments, useComposerStore, type Attachment } from "@stores/useCo
 import { AttachmentTray } from "@features/chat/AttachmentTray";
 import { ExpressionPicker } from "@features/emoji/ExpressionPicker";
 import type { StoredSticker } from "@features/stickers/stickerLibrary";
-import { sendProviderBytes, sendProviderMedia } from "@features/providers/providerService";
+import {
+  sendAccountSticker,
+  sendProviderBytes,
+  sendProviderMedia,
+} from "@features/providers/providerService";
+import { AccountStickerPicker } from "@features/providers/AccountStickerPicker";
 import { useSendProviderMessage } from "@features/providers/useProviderMessages";
 import { useVoiceRecorder } from "@features/providers/useVoiceRecorder";
 import { composerKey } from "@features/providers/composerKey";
@@ -155,6 +160,11 @@ export const ProviderComposer = ({
     );
   };
 
+  const sendAccountStickerItem = (item: StickerItem) => {
+    setPicker(false);
+    void run(() => sendAccountSticker(provider, chatId, item.id, replyTo?.id));
+  };
+
   const pickFiles = async () => {
     const picked = await platform.pickFiles()?.catch(() => []);
     if (picked?.length) addAttachments(key, picked);
@@ -235,7 +245,22 @@ export const ProviderComposer = ({
               </IconButton>
               {picker ? (
                 <div className="absolute bottom-12 left-0 z-30">
-                  <ExpressionPicker onEmoji={insertEmoji} onSticker={sendSticker} />
+                  <ExpressionPicker
+                    onEmoji={insertEmoji}
+                    onSticker={sendSticker}
+                    extraTabs={[
+                      {
+                        id: "account",
+                        label: PROVIDER_NAME[provider],
+                        render: () => (
+                          <AccountStickerPicker
+                            provider={provider}
+                            onPick={sendAccountStickerItem}
+                          />
+                        ),
+                      },
+                    ]}
+                  />
                 </div>
               ) : null}
             </div>

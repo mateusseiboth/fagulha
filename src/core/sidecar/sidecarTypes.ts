@@ -63,4 +63,22 @@ export interface SidecarChat {
   lastMessage?: SidecarMessage;
   /** Foto já baixada (JPEG). */
   avatarPath?: string;
+  /** Silenciada na conta. */
+  muted?: boolean;
+  /** Até quando (epoch ms); ausente = para sempre. */
+  mutedUntil?: number;
+  archived?: boolean;
+}
+
+/** Figurinha da própria conta (favorita, recente ou de pacote). */
+export interface StickerItem {
+  id: string;
+  group: "favorite" | "recent" | "set";
+  setTitle?: string;
+  mime: string;
+  animated?: boolean;
+  width?: number;
+  height?: number;
+  path?: string;
+  thumbnail?: string;
 }
