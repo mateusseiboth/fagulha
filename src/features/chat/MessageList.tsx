@@ -12,13 +12,16 @@ import { TypingIndicator } from "@features/chat/TypingIndicator";
 const EMPTY: never[] = [];
 const NEAR_BOTTOM_PX = 120;
 const LOAD_MORE_PX = 300;
+/** Espaço da linha do topo (`HistoryTop`, 44 px) mais a margem. Fica DENTRO da conta da lista. */
+const TOP_SPACE_PX = 60;
+const BOTTOM_SPACE_PX = 16;
 
 const TIMELINE_VIEWS: {
   [K in TimelineItem["kind"]]: (item: Extract<TimelineItem, { kind: K }>) => React.ReactNode;
 } = {
   day: (item) => (
     <div className="flex justify-center py-3">
-      <span className="rounded-full bg-ink-800/80 px-3 py-1 text-[11px] font-medium text-ink-400 backdrop-blur">
+      <span className="rounded-full bg-ink-800/80 px-3 py-1 text-[11px] font-medium text-ink-400">
         {item.label}
       </span>
     </div>
@@ -29,12 +32,12 @@ const TIMELINE_VIEWS: {
 const renderItem = (item: TimelineItem) =>
   (TIMELINE_VIEWS[item.kind] as (i: TimelineItem) => React.ReactNode)(item);
 
-/** Topo da conversa: carregando, botão para buscar mais antigas, ou o começo do histórico. */
 /** Altura fixa: a linha aparecer e sumir não empurra a lista (a tela "piscava"). */
 const HistoryTopFrame = ({ children }: { children: React.ReactNode }) => (
-  <div className="flex h-11 items-center justify-center">{children}</div>
+  <div className="absolute inset-x-0 top-3 flex h-11 items-center justify-center">{children}</div>
 );
 
+/** Topo da conversa: carregando, botão para buscar mais antigas, ou o começo do histórico. */
 const HistoryTop = ({
   loading,
   hasMore,
@@ -88,10 +91,6 @@ export const MessageList = ({
   const typing = useChatStore((s) => s.chatStates[conversationId] === "composing");
   const focusId = useUiStore((s) => s.focusMessageId);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const stickToBottom = useRef(true);
-  const previousTotal = useRef(0);
-  const previousFirstKey = useRef<string | undefined>(undefined);
-
   // O projeto não usa o React Compiler; a regra existe para ele. O virtualizer é a peça que
   // mantém a lista leve, e a medição dinâmica dele depende de funções não memoizáveis.
   // oxlint-disable-next-line react/incompatible-library
@@ -101,66 +100,57 @@ export const MessageList = ({
     estimateSize: () => 64,
     getItemKey: (i) => items[i]?.key ?? i,
     overscan: 12,
+    paddingStart: TOP_SPACE_PX,
+    paddingEnd: BOTTOM_SPACE_PX,
+    // Histórico que entra em cima não mexe no que está na tela (sem isto a lista desmontava e
+    // montava todos os balões: a conversa piscava). Mensagem nova é seguida só por quem está no fim.
+    anchorTo: "end",
+    followOnAppend: true,
+    scrollEndThreshold: NEAR_BOTTOM_PX,
   });
 
-  // Página antiga entrou no topo: compensa a rolagem para a tela não pular.
+  // Abre já no fim, antes de a tela ser desenhada. O ChatPane remonta a lista a cada conversa.
+  const isPositioned = useRef(false);
   useLayoutEffect(() => {
     const el = scrollRef.current;
-    const total = virtualizer.getTotalSize();
-    const firstKey = items[0]?.key;
-    if (
-      el &&
-      previousFirstKey.current &&
-      firstKey !== previousFirstKey.current &&
-      !stickToBottom.current
-    ) {
-      el.scrollTop += total - previousTotal.current;
-    }
-    previousTotal.current = total;
-    previousFirstKey.current = firstKey;
-  });
-
-  useEffect(() => {
-    if (!stickToBottom.current || items.length === 0) return;
-    virtualizer.scrollToIndex(items.length - 1, { align: "end" });
+    if (!el || isPositioned.current || items.length === 0) return;
+    isPositioned.current = true;
+    el.scrollTop = el.scrollHeight;
+    virtualizer.scrollToEnd();
   }, [items.length, virtualizer]);
-
-  useEffect(() => {
-    stickToBottom.current = true;
-  }, [conversationId]);
+  // O StrictMode desmonta e monta os efeitos: posiciona de novo.
+  useLayoutEffect(() => () => void (isPositioned.current = false), []);
 
   // A busca escolheu uma mensagem: rola até ela, no meio da tela.
   useEffect(() => {
     if (!focusId) return;
     const index = items.findIndex((i) => i.key === focusId);
     if (index < 0) return;
-    stickToBottom.current = false;
     virtualizer.scrollToIndex(index, { align: "center" });
   }, [focusId, items, virtualizer]);
 
   // O balão de "digitando" aparece no fim: quem já estava embaixo continua vendo.
   useEffect(() => {
     const el = scrollRef.current;
-    if (!typing || !el || !stickToBottom.current) return;
+    if (!typing || !el || !virtualizer.isAtEnd(NEAR_BOTTOM_PX)) return;
     el.scrollTop = el.scrollHeight;
-  }, [typing]);
+  }, [typing, virtualizer]);
 
   const onScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
-    stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM_PX;
     if (el.scrollTop < LOAD_MORE_PX && history.hasNextPage && !history.isFetchingNextPage)
       void history.fetchNextPage();
   };
 
   return (
-    <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto py-4">
-      <HistoryTop
-        loading={history.isFetching}
-        hasMore={!!history.hasNextPage}
-        onLoad={() => void history.fetchNextPage()}
-      />
+    <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
       <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
+        <HistoryTop
+          loading={history.isFetching}
+          hasMore={!!history.hasNextPage}
+          onLoad={() => void history.fetchNextPage()}
+        />
         {virtualizer.getVirtualItems().map((row) => {
           const item = items[row.index];
           if (!item) return null;

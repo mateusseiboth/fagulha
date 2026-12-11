@@ -1,7 +1,8 @@
 import { Check, Forward, Lock, Reply } from "lucide-react";
-import { memo } from "react";
+import { memo, useState } from "react";
 import { formatMessageTime } from "@core/chat/preview";
 import type { ChatContent } from "@core/chat/chatContent";
+import { claimEntrance } from "@core/chat/entrance";
 import { isForwardable } from "@core/chat/forward";
 import type { ChatMessage } from "@core/xmpp/stanzas/message";
 import { Avatar } from "@components/ui/Avatar";
@@ -79,6 +80,7 @@ export const MessageBubble = memo(
   ({ message, first, last }: { message: ChatMessage; first: boolean; last: boolean }) => {
     const setReplyTo = useChatStore((s) => s.setReplyTo);
     const focused = useUiStore((s) => s.focusMessageId === message.id);
+    const [entering] = useState(() => claimEntrance(message));
     const outgoing = message.direction === "out";
     const sender = senderOf(message);
     const showName = first && !outgoing && message.type === "groupchat";
@@ -121,7 +123,8 @@ export const MessageBubble = memo(
 
           <div
             className={cn(
-              "relative animate-pop-in text-[14.5px] leading-relaxed transition-shadow",
+              "relative text-[14.5px] leading-relaxed transition-shadow",
+              entering && "animate-pop-in",
               focused && "ring-2 ring-ember-400 ring-offset-2 ring-offset-ink-950",
               !isBare(message.content) && "rounded-2xl px-3.5 py-2 shadow-sm",
               !isBare(message.content) &&
