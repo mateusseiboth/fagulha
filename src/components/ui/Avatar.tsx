@@ -12,15 +12,18 @@ export const Avatar = ({
   size = "md",
   show,
   group,
+  src,
 }: {
   jid: string;
   name: string;
   size?: keyof typeof SIZES;
   show?: ContactShow;
   group?: boolean;
+  /** Foto vinda de fora (WhatsApp/Telegram); sem ela, usa a do vCard pelo JID. */
+  src?: string;
 }) => (
   <div className="relative shrink-0">
-    <AvatarFace jid={jid} name={name} size={size} group={group} />
+    <AvatarFace jid={jid} name={name} size={size} group={group} src={src} />
     {show ? (
       <PresenceDot show={show} className="absolute -right-0.5 -bottom-0.5 ring-2 ring-ink-900" />
     ) : null}
@@ -32,13 +35,16 @@ const AvatarFace = ({
   name,
   size,
   group,
+  src,
 }: {
   jid: string;
   name: string;
   size: keyof typeof SIZES;
   group?: boolean;
+  src?: string;
 }) => {
-  const url = useAvatarUrl(jid);
+  const vcardUrl = useAvatarUrl(jid);
+  const url = src ?? vcardUrl;
   const shape = group ? "rounded-xl" : "rounded-full";
   if (url)
     return (

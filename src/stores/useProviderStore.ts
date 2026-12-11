@@ -7,6 +7,7 @@ import {
   emptyProviderState,
   type ProviderData,
 } from "@core/sidecar/providerReducer";
+import type { PresenceInfo, TypingInfo } from "@core/sidecar/providerPresence";
 import type {
   ExternalProvider,
   ProviderStatus,
@@ -22,6 +23,15 @@ interface ProviderStore {
   /** Conectado da última vez: ao abrir o app, reconecta sozinho. */
   wanted: Record<ExternalProvider, boolean>;
   error: Partial<Record<ExternalProvider, string>>;
+  typing: Record<ExternalProvider, Record<string, TypingInfo>>;
+  presence: Record<ExternalProvider, Record<string, PresenceInfo>>;
+  setTyping(provider: ExternalProvider, chatId: string, typing: TypingInfo | undefined): void;
+  setPresence(provider: ExternalProvider, chatId: string, presence: PresenceInfo): void;
+  /** Já subiu alguma vez: reinício do serviço não troca a tela (só mostra um aviso). */
+  everAvailable: boolean;
+  /** Campos do login guardados fora do componente: a tela redesenhar não apaga o que foi digitado. */
+  loginDraft: Record<string, string>;
+  setLoginDraft(field: string, value: string): void;
   setAvailable(available: boolean): void;
   setStatus(provider: ExternalProvider, status: ProviderStatus): void;
   setQr(provider: ExternalProvider, qr: string | undefined): void;
@@ -48,7 +58,25 @@ export const useProviderStore = create<ProviderStore>()(
       activeChat: {},
       wanted: { whatsapp: false, telegram: false },
       error: {},
-      setAvailable: (available) => set({ available }),
+      everAvailable: false,
+      typing: { whatsapp: {}, telegram: {} },
+      presence: { whatsapp: {}, telegram: {} },
+      setTyping: (provider, chatId, typing) =>
+        set((s) => {
+          const { [chatId]: _old, ...others } = s.typing[provider];
+          return {
+            typing: { ...s.typing, [provider]: typing ? { ...others, [chatId]: typing } : others },
+          };
+        }),
+      setPresence: (provider, chatId, presence) =>
+        set((s) => ({
+          presence: { ...s.presence, [provider]: { ...s.presence[provider], [chatId]: presence } },
+        })),
+      loginDraft: {},
+      setLoginDraft: (field, value) =>
+        set((s) => ({ loginDraft: { ...s.loginDraft, [field]: value } })),
+      setAvailable: (available) =>
+        set((s) => ({ available, everAvailable: s.everAvailable || available })),
       setStatus: (provider, status) =>
         set((s) =>
           updateData(s, provider, (d) => ({

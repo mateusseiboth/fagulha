@@ -2,12 +2,14 @@
  * WhatsApp e Telegram: sobe o sidecar, liga os eventos à store e expõe as ações da tela.
  * Nada aqui toca o XMPP: são mundos separados, só dividem a janela.
  */
+import type { PresenceInfo, TypingInfo } from "@core/sidecar/providerPresence";
 import { SidecarError } from "@core/sidecar/sidecarClient";
 import type {
   ExternalProvider,
   ProviderStatus,
   SidecarChat,
   SidecarMessage,
+  MediaKind,
 } from "@core/sidecar/sidecarTypes";
 import { platform } from "@lib/platform";
 import { useProviderStore } from "@stores/useProviderStore";
@@ -64,11 +66,26 @@ const EVENT_HANDLERS: Record<string, (provider: ExternalProvider, data: unknown)
     void refreshChats(provider);
   },
   message: (provider, data) => {
-    store().addMessages(provider, [data as SidecarMessage]);
+    const message = data as SidecarMessage;
+    store().addMessages(provider, [message]);
+    // Mensagem chegou: o "digitando" daquela conversa acabou.
+    if (!message.fromMe) store().setTyping(provider, message.chatId, undefined);
     void notifyMessage(provider, data as SidecarMessage);
   },
   chat: (provider, data) => store().setChats(provider, [data as SidecarChat]),
   qr: (provider, data) => store().setQr(provider, (data as { code: string }).code),
+  typing: (provider, data) => {
+    const { chatId, senderName, state } = data as {
+      chatId: string;
+      senderName: string;
+      state: TypingInfo["state"];
+    };
+    store().setTyping(provider, chatId, { state, senderName, at: Date.now() });
+  },
+  presence: (provider, data) => {
+    const { chatId, ...presence } = data as { chatId: string } & PresenceInfo;
+    store().setPresence(provider, chatId, presence);
+  },
 };
 
 const onEvent = (event: string, data: unknown) => {
@@ -191,3 +208,152 @@ export const sendProviderMessage = async (
 
 export const markProviderRead = (provider: ExternalProvider, chatId: string, messageId: string) =>
   call(provider, "messages.markRead", { chatId, messageId }).catch(() => undefined);
+
+// ── Mídia, fotos e envio de arquivo ─────────────────────────────────────────────
+
+const updateChat = (provider: ExternalProvider, chatId: string, patch: Partial<SidecarChat>) => {
+  const chat = store().data[provider].chats[chatId];
+  if (chat) store().setChats(provider, [{ ...chat, ...patch }]);
+};
+
+const avatarRequested = new Set<string>();
+
+/** Foto do contato/grupo: pedida uma vez por sessão; o sidecar guarda em cache no disco. */
+export const ensureAvatar = async (provider: ExternalProvider, chatId: string) => {
+  const key = `${provider}:${chatId}`;
+  if (avatarRequested.has(key) || store().data[provider].chats[chatId]?.avatarPath) return;
+  avatarRequested.add(key);
+  const result = await call<{ path?: string }>(provider, "avatar", { chatId }).catch(
+    () => undefined,
+  );
+  if (result?.path) updateChat(provider, chatId, { avatarPath: result.path });
+};
+
+const MAX_PARALLEL_DOWNLOADS = 3;
+/** Figurinha e foto pequena aparecem sozinhas, como no WhatsApp Desktop; o resto espera o clique. */
+const AUTO_DOWNLOAD_MAX_BYTES = 5 * 1024 * 1024;
+const AUTO_DOWNLOAD_KINDS = new Set<MediaKind>(["sticker", "image"]);
+const autoQueue: Array<() => Promise<unknown>> = [];
+const autoRequested = new Set<string>();
+let autoRunning = 0;
+
+const pumpAuto = () => {
+  while (autoRunning < MAX_PARALLEL_DOWNLOADS && autoQueue.length > 0) {
+    const task = autoQueue.shift()!;
+    autoRunning += 1;
+    void task().finally(() => {
+      autoRunning -= 1;
+      pumpAuto();
+    });
+  }
+};
+
+export const shouldAutoDownload = (message: SidecarMessage) =>
+  !!message.media &&
+  !message.media.path &&
+  AUTO_DOWNLOAD_KINDS.has(message.media.kind) &&
+  (message.media.size ?? 0) <= AUTO_DOWNLOAD_MAX_BYTES;
+
+/** Baixa em segundo plano (fila de 3), uma vez por mensagem. */
+export const autoDownload = (provider: ExternalProvider, message: SidecarMessage) => {
+  const key = `${provider}:${message.chatId}:${message.id}`;
+  if (!shouldAutoDownload(message) || autoRequested.has(key)) return;
+  autoRequested.add(key);
+  autoQueue.push(() => downloadMedia(provider, message).catch(() => undefined));
+  pumpAuto();
+};
+
+/** Baixa a mídia da mensagem (uma vez) e devolve o caminho local. */
+export const downloadMedia = async (provider: ExternalProvider, message: SidecarMessage) => {
+  if (message.media?.path) return message.media.path;
+  const { path } = await call<{ path: string }>(provider, "media.download", {
+    chatId: message.chatId,
+    messageId: message.id,
+  });
+  store().addMessages(provider, [
+    { ...message, ...(message.media ? { media: { ...message.media, path } } : {}) },
+  ]);
+  return path;
+};
+
+export interface MediaToSend {
+  chatId: string;
+  path: string;
+  kind: MediaKind;
+  mime: string;
+  fileName?: string;
+  caption?: string;
+  replyToId?: string;
+}
+
+export const sendProviderMedia = async (provider: ExternalProvider, media: MediaToSend) => {
+  const message = await call<SidecarMessage>(provider, "messages.sendMedia", { ...media });
+  store().addMessages(provider, [message]);
+  return message;
+};
+
+/** Colado, figurinha ou áudio gravado não têm arquivo: grava um temporário e manda pelo caminho. */
+export const sendProviderBytes = async (
+  provider: ExternalProvider,
+  media: Omit<MediaToSend, "path"> & { bytes: Uint8Array<ArrayBuffer>; name: string },
+) => {
+  const { bytes, name, ...rest } = media;
+  const path = await platform.writeTempFile(name, bytes);
+  return sendProviderMedia(provider, { ...rest, path, fileName: rest.fileName ?? name });
+};
+
+// ── Presença, digitando, reações, apagar, editar, encaminhar ────────────────────
+
+/** Recursos da segunda leva: se o sidecar ainda não tiver o método, a tela segue sem quebrar. */
+const optional = <T>(promise: Promise<T>) => promise.catch(() => undefined);
+
+export const subscribePresence = (provider: ExternalProvider, chatId: string) =>
+  optional(call(provider, "presence.subscribe", { chatId }));
+
+export const sendTyping = (
+  provider: ExternalProvider,
+  chatId: string,
+  state: TypingInfo["state"],
+) => optional(call(provider, "typing.send", { chatId, state }));
+
+export const reactToMessage = (
+  provider: ExternalProvider,
+  chatId: string,
+  messageId: string,
+  emoji: string,
+) => call(provider, "messages.react", { chatId, messageId, emoji });
+
+export const deleteMessage = (
+  provider: ExternalProvider,
+  chatId: string,
+  messageId: string,
+  forEveryone: boolean,
+) => call(provider, "messages.delete", { chatId, messageId, forEveryone });
+
+export const editMessage = async (
+  provider: ExternalProvider,
+  chatId: string,
+  messageId: string,
+  text: string,
+) => {
+  const message = await call<SidecarMessage>(provider, "messages.edit", {
+    chatId,
+    messageId,
+    text,
+  });
+  store().addMessages(provider, [message]);
+};
+
+export const forwardMessage = async (
+  provider: ExternalProvider,
+  fromChatId: string,
+  messageId: string,
+  toChatId: string,
+) => {
+  const message = await call<SidecarMessage>(provider, "messages.forward", {
+    fromChatId,
+    messageId,
+    toChatId,
+  });
+  store().addMessages(provider, [message]);
+};

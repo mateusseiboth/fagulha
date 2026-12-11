@@ -10,6 +10,7 @@ import {
   insertMessages,
   compactForStorage,
   markConversationRead,
+  trimConversation,
   type ConversationState,
 } from "@core/chat/conversationReducer";
 import type {
@@ -55,6 +56,7 @@ interface ChatStore extends ConversationState {
   setLock(conversationId: string, lock: LockSetting): void;
   setReplyTo(message: ChatMessage | undefined): void;
   setHistoryComplete(conversationId: string, complete: boolean): void;
+  trimConversation(conversationId: string, keep: number): void;
   applyIncomingMarker(marker: {
     conversationId: string;
     mine: boolean;
@@ -137,6 +139,8 @@ export const useChatStore = create<ChatStore>()(
       setHistoryComplete: (conversationId, complete) =>
         set((s) => ({ historyComplete: { ...s.historyComplete, [conversationId]: complete } })),
       clientsOf: (jid) => findClientsOf(get().presences, jid, get().lastKnownClients),
+      trimConversation: (conversationId, keep) =>
+        set((s) => trimConversation(s, conversationId, keep)),
       // Marcador MEU (li em outro aparelho) zera as não lidas; o do contato atualiza ✓/✓✓.
       applyIncomingMarker: (marker) =>
         set((s) =>

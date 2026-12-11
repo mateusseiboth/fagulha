@@ -10,6 +10,7 @@ import {
   sortConversations,
   type ConversationState,
   compactForStorage,
+  trimConversation,
 } from "@core/chat/conversationReducer";
 
 const msg = (over: Partial<ChatMessage>): ChatMessage => ({
@@ -107,5 +108,14 @@ describe("compactForStorage", () => {
     const compacto = compactForStorage(s.conversations);
     expect(JSON.stringify(compacto).length).toBeLessThan(1000);
     expect(compacto["ana@q"]?.lastMessage?.content.kind).toBe("sticker");
+  });
+});
+
+describe("trimConversation", () => {
+  test("conversa que saiu da tela fica só com as últimas N mensagens (memória)", () => {
+    const muitas = Array.from({ length: 10 }, (_, i) => msg({ id: `m${i}`, timestamp: i }));
+    const s = trimConversation(insertMessages(vazio, muitas, { activeId: undefined }), "ana@q", 3);
+    expect(s.messages["ana@q"]?.map((m) => m.id)).toEqual(["m7", "m8", "m9"]);
+    expect(s.conversations["ana@q"]?.lastMessage?.id).toBe("m9");
   });
 });

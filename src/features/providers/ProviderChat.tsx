@@ -1,27 +1,33 @@
-import {
-  File as FileIcon,
-  Image as ImageIcon,
-  LogOut,
-  Mic,
-  Reply,
-  SendHorizontal,
-  Users,
-  Video,
-  X,
-} from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { Check, CheckCheck, Forward, Images, LogOut, Search, Users, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { collectProviderLinks, searchProviderMessages } from "@core/sidecar/providerMedia";
 import { formatListTime, formatMessageTime } from "@core/chat/preview";
-import type { ExternalProvider, SidecarChat, SidecarMessage } from "@core/sidecar/sidecarTypes";
-import { Avatar } from "@components/ui/Avatar";
+import type {
+  ExternalProvider,
+  MediaKind,
+  SidecarChat,
+  SidecarMessage,
+} from "@core/sidecar/sidecarTypes";
 import { IconButton } from "@components/ui/Button";
 import { cn } from "@lib/cn";
+import { platform } from "@lib/platform";
+import { useComposerStore } from "@stores/useComposerStore";
 import { useProviderStore } from "@stores/useProviderStore";
 import { RichText } from "@features/chat/RichText";
-import { logoutProvider, markProviderRead } from "@features/providers/providerService";
+import { ProviderAvatar } from "@features/providers/ProviderAvatar";
+import { composerKey } from "@features/providers/composerKey";
+import { ProviderComposer } from "@features/providers/ProviderComposer";
+import { ProviderMedia } from "@features/providers/ProviderMedia";
 import {
-  useProviderMessages,
-  useSendProviderMessage,
-} from "@features/providers/useProviderMessages";
+  logoutProvider,
+  markProviderRead,
+  subscribePresence,
+} from "@features/providers/providerService";
+import { MessageActions } from "@features/providers/MessageActions";
+import { useEditMessage } from "@features/providers/useEditMessage";
+import { describeContactStatus } from "@core/sidecar/providerPresence";
+import { openProviderMedia } from "@features/providers/providerViewer";
+import { useProviderMessages } from "@features/providers/useProviderMessages";
 
 const NO_MESSAGES: SidecarMessage[] = [];
 const PROVIDER_NAME: Record<ExternalProvider, string> = {
@@ -29,27 +35,58 @@ const PROVIDER_NAME: Record<ExternalProvider, string> = {
   telegram: "Telegram",
 };
 
-const MEDIA_ICON: Record<NonNullable<SidecarMessage["media"]>["kind"], React.ReactNode> = {
-  image: <ImageIcon className="size-4" />,
-  sticker: <ImageIcon className="size-4" />,
-  audio: <Mic className="size-4" />,
-  video: <Video className="size-4" />,
-  document: <FileIcon className="size-4" />,
-};
-
-const MEDIA_LABEL: Record<NonNullable<SidecarMessage["media"]>["kind"], string> = {
-  image: "Imagem",
+const MEDIA_LABEL: Record<MediaKind, string> = {
+  image: "📷 Foto",
   sticker: "Figurinha",
-  audio: "Áudio",
-  video: "Vídeo",
-  document: "Documento",
+  audio: "🎵 Áudio",
+  voice: "🎤 Mensagem de voz",
+  video: "🎬 Vídeo",
+  document: "📎 Documento",
 };
 
-const previewOf = (message?: SidecarMessage) =>
-  message?.text ?? (message?.media ? MEDIA_LABEL[message.media.kind] : "");
+const previewOf = (m?: SidecarMessage) =>
+  m?.text ?? m?.media?.caption ?? (m?.media ? MEDIA_LABEL[m.media.kind] : "");
+
+const titleOf = (chat: SidecarChat) => chat.title || "Sem nome";
+
+/** "digitando…", "online" ou "visto por último…": refaz a conta a cada 5 s (o digitando expira). */
+const useContactStatus = (provider: ExternalProvider, chat: SidecarChat) => {
+  const typing = useProviderStore((s) => s.typing[provider][chat.id]);
+  const presence = useProviderStore((s) => s.presence[provider][chat.id]);
+  const [now, setNow] = useState(() => performance.timeOrigin + performance.now());
+  useEffect(() => {
+    const timer = window.setInterval(
+      () => setNow(performance.timeOrigin + performance.now()),
+      5000,
+    );
+    return () => window.clearInterval(timer);
+  }, []);
+  return describeContactStatus({
+    ...(typing ? { typing } : {}),
+    ...(presence ? { presence } : {}),
+    now: Math.max(now, typing?.at ?? 0),
+    group: chat.kind !== "direct",
+  });
+};
+
+const STATUS_TICKS: Record<NonNullable<SidecarMessage["status"]>, React.ReactNode> = {
+  sent: <Check className="size-3.5" />,
+  delivered: <CheckCheck className="size-3.5" />,
+  read: <CheckCheck className="size-3.5 text-sky-400" />,
+};
+
+const groupReactions = (message: SidecarMessage) =>
+  [...Map.groupBy(message.reactions ?? [], (r) => r.emoji).entries()].map(([emoji, list]) => ({
+    emoji,
+    count: list.length,
+    mine: list.some((r) => r.fromMe),
+  }));
+
+// ── Lista lateral ────────────────────────────────────────────────────────────────
 
 const ChatItem = ({ provider, chat }: { provider: ExternalProvider; chat: SidecarChat }) => {
   const active = useProviderStore((s) => s.activeChat[provider] === chat.id);
+  const status = useContactStatus(provider, chat);
   const open = useProviderStore((s) => s.openChat);
   return (
     <button
@@ -59,11 +96,11 @@ const ChatItem = ({ provider, chat }: { provider: ExternalProvider; chat: Sideca
         active && "bg-gradient-to-r from-brand-500/15 to-transparent",
       )}
     >
-      <Avatar jid={`${provider}:${chat.id}`} name={chat.title} group={chat.kind !== "direct"} />
+      <ProviderAvatar provider={provider} chat={chat} />
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline justify-between gap-2">
           <p className={cn("truncate text-sm font-medium", chat.unread > 0 && "text-white")}>
-            {chat.title}
+            {titleOf(chat)}
           </p>
           {chat.lastMessage ? (
             <span className="shrink-0 text-[11px] text-ink-500">
@@ -72,9 +109,15 @@ const ChatItem = ({ provider, chat }: { provider: ExternalProvider; chat: Sideca
           ) : null}
         </div>
         <div className="flex items-center gap-2">
-          <p className="flex-1 truncate text-xs text-ink-400">
-            {chat.lastMessage?.fromMe ? "Você: " : ""}
-            {previewOf(chat.lastMessage)}
+          <p
+            className={cn(
+              "flex-1 truncate text-xs text-ink-400",
+              status?.endsWith("…") && "text-brand-300",
+            )}
+          >
+            {status?.endsWith("…")
+              ? status
+              : `${chat.lastMessage?.fromMe ? "Você: " : ""}${previewOf(chat.lastMessage)}`}
           </p>
           {chat.unread > 0 ? (
             <span className="min-w-5 rounded-full bg-brand-500 px-1.5 text-center text-[11px] leading-5 font-semibold text-white">
@@ -96,7 +139,8 @@ const ChatList = ({ provider }: { provider: ExternalProvider }) => {
   const visible = order
     .map((id) => chats[id])
     .filter(
-      (c): c is SidecarChat => !!c && (!term || c.title.toLocaleLowerCase("pt-BR").includes(term)),
+      (c): c is SidecarChat =>
+        !!c && (!term || titleOf(c).toLocaleLowerCase("pt-BR").includes(term)),
     );
 
   return (
@@ -132,188 +176,428 @@ const ChatList = ({ provider }: { provider: ExternalProvider }) => {
   );
 };
 
+// ── Mensagens ────────────────────────────────────────────────────────────────────
+
+const BARE_KINDS = new Set<MediaKind>(["sticker"]);
+
 const Bubble = ({
+  provider,
   message,
   group,
+  focused,
   onReply,
 }: {
+  provider: ExternalProvider;
   message: SidecarMessage;
   group: boolean;
+  focused: boolean;
   onReply: () => void;
-}) => (
-  <div
-    className={cn(
-      "group flex items-end gap-2 px-6 py-0.5",
-      message.fromMe ? "flex-row-reverse" : "flex-row",
-    )}
-  >
+}) => {
+  const bare = !!message.media && BARE_KINDS.has(message.media.kind) && !message.text;
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(message.text ?? "");
+  const saveEdit = useEditMessage(provider);
+  const reactions = groupReactions(message);
+  return (
     <div
+      id={`pm-${message.id}`}
       className={cn(
-        "flex max-w-[min(640px,72%)] flex-col",
-        message.fromMe ? "items-end" : "items-start",
+        "group flex items-end gap-2 px-6 py-0.5",
+        message.fromMe ? "flex-row-reverse" : "flex-row",
       )}
     >
-      {group && !message.fromMe ? (
-        <span className="mb-0.5 ml-3 text-xs font-medium text-brand-300">{message.senderName}</span>
-      ) : null}
       <div
         className={cn(
-          "rounded-2xl px-3.5 py-2 text-[14.5px] leading-relaxed",
-          message.fromMe
-            ? "bg-gradient-to-br from-brand-500 to-brand-600 text-white"
-            : "bg-ink-800 text-ink-100",
+          "flex max-w-[min(640px,72%)] flex-col",
+          message.fromMe ? "items-end" : "items-start",
         )}
       >
-        {message.replyTo ? (
-          <div
-            className={cn(
-              "mb-1.5 rounded-lg border-l-2 px-2.5 py-1 text-xs",
-              message.fromMe
-                ? "border-white/60 bg-black/15"
-                : "border-brand-400 bg-black/20 text-ink-300",
-            )}
-          >
-            <p className="line-clamp-2">{message.replyTo.text ?? "Mensagem respondida"}</p>
+        {group && !message.fromMe ? (
+          <span className="mb-0.5 ml-3 text-xs font-medium text-brand-300">
+            {message.senderName}
+          </span>
+        ) : null}
+        <div
+          className={cn(
+            "text-[14.5px] leading-relaxed",
+            !bare && "rounded-2xl px-3.5 py-2",
+            !bare &&
+              (message.fromMe
+                ? "bg-gradient-to-br from-brand-500 to-brand-600 text-white"
+                : "bg-ink-800 text-ink-100"),
+            focused && "ring-2 ring-ember-400 ring-offset-2 ring-offset-ink-950",
+          )}
+        >
+          {message.replyTo ? (
+            <div
+              className={cn(
+                "mb-1.5 rounded-lg border-l-2 px-2.5 py-1 text-xs",
+                message.fromMe
+                  ? "border-white/60 bg-black/15"
+                  : "border-brand-400 bg-black/20 text-ink-300",
+              )}
+            >
+              <p className="line-clamp-2">{message.replyTo.text ?? "Mensagem respondida"}</p>
+            </div>
+          ) : null}
+          {message.forwarded ? (
+            <p className="mb-1 flex items-center gap-1 text-[11px] italic opacity-70">
+              <Forward className="size-3" /> Encaminhada
+            </p>
+          ) : null}
+          {message.deleted ? <p className="italic opacity-70">Mensagem apagada</p> : null}
+          {!message.deleted && message.media ? (
+            <ProviderMedia provider={provider} message={message} />
+          ) : null}
+          {!message.deleted && message.text && !editing ? <RichText text={message.text} /> : null}
+          {editing ? (
+            <textarea
+              autoFocus
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setEditing(false);
+                if (e.key !== "Enter" || e.shiftKey) return;
+                e.preventDefault();
+                setEditing(false);
+                void saveEdit(message, draft);
+              }}
+              className="selectable w-72 resize-none rounded-lg bg-black/20 p-2 text-sm outline-none"
+            />
+          ) : null}
+        </div>
+        {reactions.length > 0 ? (
+          <div className="-mt-1.5 flex gap-1 px-2">
+            {reactions.map((r) => (
+              <span
+                key={r.emoji}
+                className={cn(
+                  "rounded-full border border-ink-700 bg-ink-850 px-1.5 text-xs",
+                  r.mine && "border-brand-500/60",
+                )}
+              >
+                {r.emoji}
+                {r.count > 1 ? ` ${r.count}` : ""}
+              </span>
+            ))}
           </div>
         ) : null}
-        {message.media ? (
-          <p className="flex items-center gap-2 opacity-90">
-            {MEDIA_ICON[message.media.kind]}
-            {message.media.fileName ?? MEDIA_LABEL[message.media.kind]}
-          </p>
-        ) : null}
-        {message.text ? <RichText text={message.text} /> : null}
+        <span className="mt-0.5 flex items-center gap-1 px-1 text-[11px] text-ink-500">
+          {message.edited ? "editada · " : ""}
+          {formatMessageTime(message.timestamp)}
+          {message.fromMe && message.status ? STATUS_TICKS[message.status] : null}
+        </span>
       </div>
-      <span className="mt-0.5 px-1 text-[11px] text-ink-500">
-        {formatMessageTime(message.timestamp)}
-      </span>
+      {message.deleted ? null : (
+        <MessageActions
+          provider={provider}
+          message={message}
+          onReply={onReply}
+          onEdit={() => setEditing(true)}
+        />
+      )}
     </div>
-    <button
-      onClick={onReply}
-      title="Responder"
-      className="mb-5 flex size-7 items-center justify-center rounded-full text-ink-500 opacity-0 group-hover:opacity-100 hover:bg-ink-800 hover:text-ink-100"
-    >
-      <Reply className="size-4" />
-    </button>
-  </div>
-);
+  );
+};
+
+// ── Galeria e busca ──────────────────────────────────────────────────────────────
+
+const VISUAL = new Set<MediaKind>(["image", "video"]);
+
+type GalleryTab = "media" | "docs" | "links";
+
+const ProviderGallery = ({
+  provider,
+  messages,
+  onClose,
+}: {
+  provider: ExternalProvider;
+  messages: SidecarMessage[];
+  onClose: () => void;
+}) => {
+  const [tab, setTab] = useState<GalleryTab>("media");
+  const media = messages.filter((m) => m.media && VISUAL.has(m.media.kind)).toReversed();
+  const docs = messages
+    .filter((m) => m.media && !VISUAL.has(m.media.kind) && m.media.kind !== "sticker")
+    .toReversed();
+  const links = useMemo(() => collectProviderLinks(messages), [messages]);
+
+  const TABS: Record<GalleryTab, { label: string; render: () => React.ReactNode }> = {
+    media: {
+      label: "Mídia",
+      render: () => (
+        <div className="grid grid-cols-3 gap-1.5 p-3">
+          {media.map((m) => {
+            const src = m.media?.path
+              ? platform.fileUrl(m.media.path)
+              : m.media?.thumbnail
+                ? `data:image/jpeg;base64,${m.media.thumbnail}`
+                : undefined;
+            return (
+              <button
+                key={m.id}
+                onClick={() => void openProviderMedia(provider, m)}
+                className="aspect-square overflow-hidden rounded-lg bg-ink-800"
+              >
+                {src ? (
+                  <img src={src} alt="" loading="lazy" className="size-full object-cover" />
+                ) : (
+                  <span className="text-xs text-ink-500">{MEDIA_LABEL[m.media!.kind]}</span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      ),
+    },
+    docs: {
+      label: "Documentos",
+      render: () => (
+        <div className="flex flex-col gap-0.5 p-2">
+          {docs.map((m) => (
+            <button
+              key={m.id}
+              onClick={() => void openProviderMedia(provider, m)}
+              className="rounded-xl px-3 py-2.5 text-left text-sm hover:bg-ink-800"
+            >
+              {m.media?.fileName ?? MEDIA_LABEL[m.media!.kind]}
+            </button>
+          ))}
+        </div>
+      ),
+    },
+    links: {
+      label: "Links",
+      render: () => (
+        <div className="flex flex-col gap-0.5 p-2">
+          {links.map((l) => (
+            <button
+              key={l.url}
+              onClick={() => void platform.openUrl(l.url)}
+              className="truncate rounded-xl px-3 py-2.5 text-left text-sm text-sky-200 hover:bg-ink-800"
+            >
+              {l.url.replace(/^https?:\/\//, "")}
+            </button>
+          ))}
+        </div>
+      ),
+    },
+  };
+
+  return (
+    <aside className="flex w-[340px] shrink-0 flex-col border-l border-ink-800 bg-ink-900">
+      <header className="flex h-16 shrink-0 items-center justify-between border-b border-ink-800 px-4">
+        <p className="text-sm font-semibold">Mídia, documentos e links</p>
+        <IconButton onClick={onClose} aria-label="Fechar">
+          <X className="size-4" />
+        </IconButton>
+      </header>
+      <div className="m-3 flex gap-1 rounded-xl bg-ink-850 p-1">
+        {(Object.keys(TABS) as GalleryTab[]).map((id) => (
+          <button
+            key={id}
+            onClick={() => setTab(id)}
+            className={cn(
+              "flex-1 rounded-lg py-1.5 text-xs font-medium text-ink-400",
+              tab === id && "bg-ink-750 text-ink-100",
+            )}
+          >
+            {TABS[id].label}
+          </button>
+        ))}
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto">{TABS[tab].render()}</div>
+    </aside>
+  );
+};
+
+const SearchBar = ({
+  messages,
+  onFocus,
+  onClose,
+}: {
+  messages: SidecarMessage[];
+  onFocus: (id?: string) => void;
+  onClose: () => void;
+}) => {
+  const [term, setTerm] = useState("");
+  const [position, setPosition] = useState(0);
+  const results = useMemo(
+    () => searchProviderMessages(messages, term).toReversed(),
+    [messages, term],
+  );
+  const current = Math.min(position, Math.max(results.length - 1, 0));
+  useEffect(() => onFocus(results[current]), [results, current, onFocus]);
+  return (
+    <div className="flex shrink-0 items-center gap-2 border-b border-ink-800 bg-ink-900/80 px-6 py-2">
+      <Search className="size-4 text-ink-500" />
+      <input
+        autoFocus
+        value={term}
+        onChange={(e) => {
+          setTerm(e.target.value);
+          setPosition(0);
+        }}
+        onKeyDown={(e) =>
+          e.key === "Enter" && results.length > 0 && setPosition((p) => (p + 1) % results.length)
+        }
+        placeholder="Buscar nesta conversa"
+        className="selectable h-8 flex-1 bg-transparent text-sm outline-none placeholder:text-ink-500"
+      />
+      <span className="text-xs text-ink-500 tabular-nums">
+        {term.trim() ? `${results.length === 0 ? 0 : current + 1} de ${results.length}` : ""}
+      </span>
+      <IconButton onClick={onClose} title="Fechar">
+        <X className="size-4" />
+      </IconButton>
+    </div>
+  );
+};
+
+// ── Conversa ─────────────────────────────────────────────────────────────────────
 
 const Conversation = ({ provider, chat }: { provider: ExternalProvider; chat: SidecarChat }) => {
   const messages = useProviderStore((s) => s.data[provider].messages[chat.id] ?? NO_MESSAGES);
   const history = useProviderMessages(provider, chat.id);
-  const send = useSendProviderMessage(provider);
-  const [text, setText] = useState("");
   const [replyTo, setReplyTo] = useState<SidecarMessage>();
-  const [notice, setNotice] = useState<string>();
+  const [galleryOpen, setGalleryOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [focusId, setFocusId] = useState<string>();
+  const [dragging, setDragging] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const stickToBottom = useRef(true);
   const last = messages.at(-1);
   const group = chat.kind !== "direct";
+  const status = useContactStatus(provider, chat);
+
+  useEffect(() => void subscribePresence(provider, chat.id), [provider, chat.id]);
 
   useEffect(() => {
     const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (el && stickToBottom.current) el.scrollTop = el.scrollHeight;
   }, [last?.id]);
 
   useEffect(() => {
     if (last && !last.fromMe) void markProviderRead(provider, chat.id, last.id);
   }, [provider, chat.id, last]);
 
-  const submit = () => {
-    const body = text.trim();
-    if (!body) return;
-    setNotice(undefined);
-    send.mutate(
-      { chatId: chat.id, text: body, ...(replyTo ? { replyToId: replyTo.id } : {}) },
-      { onError: (e) => setNotice(e.message) },
-    );
-    setText("");
-    setReplyTo(undefined);
-  };
+  useEffect(() => {
+    if (!focusId) return;
+    stickToBottom.current = false;
+    document.getElementById(`pm-${focusId}`)?.scrollIntoView({ block: "center" });
+  }, [focusId]);
 
-  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key !== "Enter" || event.shiftKey) return;
-    event.preventDefault();
-    submit();
+  // Arrastar do sistema: o evento nativo entrega o caminho; vai para a bandeja desta conversa.
+  useEffect(
+    () =>
+      platform.onFileDrop({
+        onHover: setDragging,
+        onDrop: (files) =>
+          files.length > 0 &&
+          useComposerStore.getState().addAttachments(composerKey(provider, chat.id), files),
+      }),
+    [provider, chat.id],
+  );
+
+  const onScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    if (el.scrollTop < 200 && history.hasNextPage && !history.isFetchingNextPage)
+      void history.fetchNextPage();
   };
 
   return (
-    <section className="flex min-w-0 flex-1 flex-col">
-      <header className="flex h-16 shrink-0 items-center gap-3 border-b border-ink-800 bg-ink-900/70 px-6">
-        <Avatar jid={`${provider}:${chat.id}`} name={chat.title} group={group} />
-        <div className="min-w-0">
-          <p className="truncate text-[15px] font-semibold">{chat.title}</p>
-          <p className="flex items-center gap-1 text-xs text-ink-400">
-            {group ? <Users className="size-3" /> : null}
-            {PROVIDER_NAME[provider]}
-          </p>
-        </div>
-      </header>
-      <div
-        ref={scrollRef}
-        onScroll={(e) =>
-          e.currentTarget.scrollTop < 200 &&
-          history.hasNextPage &&
-          !history.isFetchingNextPage &&
-          void history.fetchNextPage()
-        }
-        className="min-h-0 flex-1 overflow-y-auto py-4"
-      >
-        {messages.map((m) => (
-          <Bubble key={m.id} message={m} group={group} onReply={() => setReplyTo(m)} />
-        ))}
-      </div>
-      <div className="shrink-0 px-6 pt-2 pb-5">
-        {replyTo ? (
-          <div className="mb-2 flex items-center gap-3 rounded-2xl border border-ink-750 bg-ink-850 px-4 py-2">
-            <p className="min-w-0 flex-1 truncate border-l-2 border-brand-400 pl-3 text-xs text-ink-400">
-              {previewOf(replyTo)}
-            </p>
-            <IconButton onClick={() => setReplyTo(undefined)} aria-label="Cancelar resposta">
-              <X className="size-4" />
-            </IconButton>
+    <>
+      <section className="relative flex min-w-0 flex-1 flex-col">
+        {dragging ? (
+          <div className="pointer-events-none absolute inset-3 z-40 flex items-center justify-center rounded-3xl border-2 border-dashed border-brand-400/70 bg-ink-950/80 text-base font-medium">
+            Solte para anexar
           </div>
         ) : null}
-        {notice ? (
-          <p className="mb-2 rounded-xl bg-red-500/10 px-3 py-2 text-xs text-red-300">{notice}</p>
-        ) : null}
-        <div className="flex items-end gap-1 rounded-3xl border border-ink-750 bg-ink-850 p-1.5 focus-within:border-brand-500/60">
-          <textarea
-            rows={1}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={onKeyDown}
-            placeholder={`Mensagem no ${PROVIDER_NAME[provider]}`}
-            className="selectable max-h-60 min-h-9 flex-1 resize-none bg-transparent px-3 py-2 text-[14.5px] outline-none placeholder:text-ink-500"
-          />
-          <button
-            onClick={submit}
-            disabled={!text.trim()}
-            aria-label="Enviar"
-            className="flex size-10 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-400 to-brand-600 text-white disabled:from-ink-700 disabled:to-ink-700 disabled:text-ink-500"
+        <header className="relative z-20 flex h-16 shrink-0 items-center gap-3 border-b border-ink-800 bg-ink-900/70 px-6">
+          <ProviderAvatar provider={provider} chat={chat} />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[15px] font-semibold">{titleOf(chat)}</p>
+            <p
+              className={cn(
+                "flex items-center gap-1 text-xs text-ink-400",
+                status?.endsWith("…") && "text-brand-300",
+              )}
+            >
+              {group ? <Users className="size-3" /> : null}
+              {status ?? PROVIDER_NAME[provider]}
+            </p>
+          </div>
+          <IconButton
+            onClick={() => setSearchOpen((v) => !v)}
+            active={searchOpen}
+            title="Buscar na conversa"
           >
-            <SendHorizontal className="size-4" />
-          </button>
+            <Search className="size-4" />
+          </IconButton>
+          <IconButton
+            onClick={() => setGalleryOpen((v) => !v)}
+            active={galleryOpen}
+            title="Mídia, documentos e links"
+          >
+            <Images className="size-4" />
+          </IconButton>
+        </header>
+        {searchOpen ? (
+          <SearchBar
+            messages={messages}
+            onFocus={setFocusId}
+            onClose={() => setSearchOpen(false)}
+          />
+        ) : null}
+        <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto py-4">
+          {history.isFetchingNextPage ? (
+            <p className="py-2 text-center text-xs text-ink-500">Buscando mensagens antigas</p>
+          ) : null}
+          {messages.map((m) => (
+            <Bubble
+              key={m.id}
+              provider={provider}
+              message={m}
+              group={group}
+              focused={focusId === m.id}
+              onReply={() => setReplyTo(m)}
+            />
+          ))}
         </div>
-      </div>
-    </section>
+        <ProviderComposer
+          key={chat.id}
+          provider={provider}
+          chatId={chat.id}
+          {...(replyTo ? { replyTo } : {})}
+          onClearReply={() => setReplyTo(undefined)}
+        />
+      </section>
+      {galleryOpen ? (
+        <ProviderGallery
+          provider={provider}
+          messages={messages}
+          onClose={() => setGalleryOpen(false)}
+        />
+      ) : null}
+    </>
   );
 };
 
 export const ProviderChat = ({ provider }: { provider: ExternalProvider }) => {
   const activeId = useProviderStore((s) => s.activeChat[provider]);
   const chat = useProviderStore((s) => (activeId ? s.data[provider].chats[activeId] : undefined));
-  const empty = useMemo(
-    () => (
-      <div className="flex flex-1 items-center justify-center text-sm text-ink-500">
-        Escolha uma conversa do {PROVIDER_NAME[provider]}.
-      </div>
-    ),
-    [provider],
-  );
   return (
     <>
       <ChatList provider={provider} />
-      {chat ? <Conversation key={chat.id} provider={provider} chat={chat} /> : empty}
+      {chat ? (
+        <Conversation key={chat.id} provider={provider} chat={chat} />
+      ) : (
+        <div className="flex flex-1 items-center justify-center text-sm text-ink-500">
+          Escolha uma conversa do {PROVIDER_NAME[provider]}.
+        </div>
+      )}
     </>
   );
 };

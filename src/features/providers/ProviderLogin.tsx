@@ -157,17 +157,22 @@ const TelegramApiForm = ({ onSaved }: { onSaved: () => void }) => {
 };
 
 const SingleFieldForm = ({
+  field,
   label,
   type = "text",
   action,
   placeholder,
 }: {
+  field: string;
   label: string;
   type?: string;
   action: (value: string) => Promise<unknown>;
   placeholder?: string;
 }) => {
-  const [value, setValue] = useState("");
+  // Guardado na store: se a tela redesenhar no meio do login, o que foi digitado continua.
+  const value = useProviderStore((s) => s.loginDraft[field] ?? "");
+  const setDraft = useProviderStore((s) => s.setLoginDraft);
+  const setValue = (next: string) => setDraft(field, next);
   const { busy, error, submit } = useSubmit(() => action(value.trim()));
   return (
     <form onSubmit={submit} className="flex flex-col gap-4 text-left">
@@ -214,6 +219,7 @@ export const TelegramConnect = ({ hasApi }: { hasApi: boolean }) => {
     api: () => <TelegramApiForm onSaved={() => setEditingApi(false)} />,
     phone: () => (
       <SingleFieldForm
+        field="telegram-phone"
         label="Seu número com DDI e DDD"
         placeholder="+55 67 99999-9999"
         action={telegramLogin.phone}
@@ -259,7 +265,7 @@ export const TelegramCode = () => (
     title="Código do Telegram"
     subtitle="Digite o código que chegou no app do Telegram."
   >
-    <SingleFieldForm label="Código" type="text" action={telegramLogin.code} />
+    <SingleFieldForm field="telegram-code" label="Código" type="text" action={telegramLogin.code} />
   </Card>
 );
 
@@ -269,6 +275,11 @@ export const TelegramPassword = () => (
     title="Senha do Telegram"
     subtitle="Sua conta tem verificação em duas etapas."
   >
-    <SingleFieldForm label="Senha" type="password" action={telegramLogin.password} />
+    <SingleFieldForm
+      field="telegram-password"
+      label="Senha"
+      type="password"
+      action={telegramLogin.password}
+    />
   </Card>
 );

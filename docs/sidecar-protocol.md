@@ -114,3 +114,106 @@ interface Message {
 ```
 
 Campo opcional ausente é omitido do JSON, nunca `null`.
+
+## Extensão 2: nomes, fotos, mídia e envio de arquivo
+
+Vale para `whatsapp` e `telegram`.
+
+### Tipos estendidos
+
+```ts
+interface Chat {
+  // ...campos anteriores
+  /** Nunca vazio: nome do contato/grupo, senão o nome do perfil, senão o número formatado. */
+  title: string;
+  /** Caminho local da foto já baixada (JPEG), se houver. */
+  avatarPath?: string;
+}
+
+interface Message {
+  // ...campos anteriores
+  media?: {
+    kind: "image" | "sticker" | "audio" | "voice" | "video" | "document";
+    mime: string;
+    fileName?: string;
+    size?: number; // bytes
+    durationSeconds?: number;
+    width?: number;
+    height?: number;
+    /** Miniatura JPEG em base64 que já vem na mensagem (WhatsApp), para mostrar sem baixar. */
+    thumbnail?: string;
+    /** Caminho local se o arquivo já foi baixado ou se fui eu que enviei. */
+    path?: string;
+    caption?: string;
+  };
+}
+```
+
+`senderName` em grupo também nunca vem vazio (mesma regra do `title`).
+
+### Métodos novos
+
+| Método                   | Params                                                          | Result                                                                                           |
+| ------------------------ | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `<p>.avatar`             | `{ chatId }`                                                    | `{ path?: string }` baixa a foto do contato/grupo para `<data-dir>/<p>/avatars/` (cache de 24 h) |
+| `<p>.media.download`     | `{ chatId, messageId }`                                         | `{ path: string }` grava em `<data-dir>/<p>/media/` e atualiza `media.path` no histórico         |
+| `<p>.messages.sendMedia` | `{ chatId, path, kind, mime, fileName?, caption?, replyToId? }` | `Message`                                                                                        |
+
+- `sendMedia` lê o arquivo do `path` (o app passa o caminho original ou um arquivo que ele mesmo gravou).
+- `kind: "sticker"`: o sidecar converte para WebP 512x512 (WhatsApp exige) antes de mandar.
+- `kind: "voice"`: mensagem de voz (PTT). Se o arquivo não for OGG/Opus, manda como `audio`.
+- A mensagem devolvida já vem com `media.path` = o arquivo enviado.
+
+### Evento novo
+
+| Evento     | Data                                            |
+| ---------- | ----------------------------------------------- |
+| `<p>.chat` | `Chat` (também quando o nome ou a foto mudarem) |
+
+## Extensão 3: presença, digitando, confirmações, reações, apagar, editar, encaminhar
+
+Vale para `whatsapp` e `telegram`.
+
+### Tipos estendidos
+
+```ts
+interface Message {
+  // ...campos anteriores
+  /** Só nas minhas: enviada, entregue ou lida pelo outro lado. */
+  status?: "sent" | "delivered" | "read";
+  reactions?: Array<{ emoji: string; senderId: string; senderName: string; fromMe: boolean }>;
+  edited?: boolean;
+  /** Apagada para todos: some o conteúdo, fica o aviso. */
+  deleted?: boolean;
+  forwarded?: boolean;
+}
+
+interface Member {
+  id: string;
+  name: string;
+  admin: boolean;
+}
+```
+
+### Métodos novos
+
+| Método                   | Params                                                      | Result                                                                     |
+| ------------------------ | ----------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `<p>.presence.subscribe` | `{ chatId }`                                                | `{}` passa a receber `<p>.presence` daquele contato (WhatsApp exige pedir) |
+| `<p>.typing.send`        | `{ chatId, state: "composing" \| "recording" \| "paused" }` | `{}`                                                                       |
+| `<p>.messages.react`     | `{ chatId, messageId, emoji }`                              | `{}` emoji vazio tira a reação                                             |
+| `<p>.messages.delete`    | `{ chatId, messageId, forEveryone }`                        | `{}`                                                                       |
+| `<p>.messages.edit`      | `{ chatId, messageId, text }`                               | `Message`                                                                  |
+| `<p>.messages.forward`   | `{ fromChatId, messageId, toChatId }`                       | `Message`                                                                  |
+| `<p>.chat.members`       | `{ chatId }`                                                | `Member[]`                                                                 |
+
+Ao conectar, o sidecar se anuncia como disponível (sem isso o WhatsApp não manda presença nem
+"digitando" dos contatos).
+
+### Eventos novos
+
+| Evento         | Data                                                                                          |
+| -------------- | --------------------------------------------------------------------------------------------- |
+| `<p>.typing`   | `{ chatId, senderId, senderName, state: "composing" \| "recording" \| "paused" }`             |
+| `<p>.presence` | `{ chatId, online: boolean, lastSeen?: number }` (epoch ms)                                   |
+| `<p>.message`  | também para mensagem ATUALIZADA (status, reação, edição, apagada): mesmo `id`, a UI substitui |

@@ -57,8 +57,8 @@ fn inside(path: &Path, dir: &Path) -> bool {
     }
 }
 
-pub fn is_accessible(path: &Path, fagulha_dir: &Path, sent: &SentFiles) -> bool {
-    sent.contains(path) || inside(path, fagulha_dir)
+pub fn is_accessible(path: &Path, allowed_dirs: &[PathBuf], sent: &SentFiles) -> bool {
+    sent.contains(path) || allowed_dirs.iter().any(|dir| inside(path, dir))
 }
 
 #[cfg(test)]
@@ -92,10 +92,11 @@ mod tests {
         let sent = SentFiles::load(base.join("sent.json"));
         sent.remember(&base.join("enviado.exe"));
 
-        assert!(is_accessible(&fagulha.join("recebido.png"), &fagulha, &sent));
-        assert!(is_accessible(&base.join("enviado.exe"), &fagulha, &sent));
-        assert!(!is_accessible(&base.join("segredo.txt"), &fagulha, &sent));
-        assert!(!is_accessible(&fagulha.join("../segredo.txt"), &fagulha, &sent));
+        let dirs = [fagulha.clone()];
+        assert!(is_accessible(&fagulha.join("recebido.png"), &dirs, &sent));
+        assert!(is_accessible(&base.join("enviado.exe"), &dirs, &sent));
+        assert!(!is_accessible(&base.join("segredo.txt"), &dirs, &sent));
+        assert!(!is_accessible(&fagulha.join("../segredo.txt"), &dirs, &sent));
     }
 }
 
@@ -105,14 +106,17 @@ use tauri::{AppHandle, Manager, State};
 
 const SENT_STORE: &str = "sent-files.json";
 
-fn fagulha_dir(app: &AppHandle) -> Result<PathBuf, String> {
-    app.path().download_dir().map(|d| d.join("Fagulha")).map_err(|e| format!("erro ao achar a pasta Downloads: {e}"))
+/// Pastas que o app mesmo preenche: o que recebi pelo XMPP e a mídia do WhatsApp/Telegram.
+fn allowed_dirs(app: &AppHandle) -> Result<Vec<PathBuf>, String> {
+    let downloads = app.path().download_dir().map_err(|e| format!("erro ao achar a pasta Downloads: {e}"))?;
+    let data = app.path().app_data_dir().map_err(|e| format!("erro ao achar a pasta do app: {e}"))?;
+    Ok(vec![downloads.join("Fagulha"), data.join("sidecar")])
 }
 
 /// Erro de tela: a página pediu um arquivo fora do que pode acessar.
 fn require_access(app: &AppHandle, sent: &SentFiles, path: &str) -> Result<PathBuf, String> {
     let path = PathBuf::from(path);
-    if is_accessible(&path, &fagulha_dir(app)?, sent) {
+    if is_accessible(&path, &allowed_dirs(app)?, sent) {
         return Ok(path);
     }
     Err("Arquivo não permitido.".into())

@@ -18,6 +18,8 @@ let client: SidecarClient | undefined;
 
 export const getSidecar = () => client;
 
+const SIDECAR_MEMORY_LIMIT = "48MiB";
+
 const STOPPED_MESSAGE = "O serviço de WhatsApp e Telegram parou. Abra o app de novo.";
 
 export const startSidecar = async ({
@@ -30,9 +32,11 @@ export const startSidecar = async ({
   if (!isTauri()) return undefined;
   await stopSidecar();
   const dataDir = await join(await appDataDir(), "sidecar");
-  const env: Record<string, string> = telegram
-    ? { TELEGRAM_API_ID: telegram.apiId, TELEGRAM_API_HASH: telegram.apiHash }
-    : {};
+  const env: Record<string, string> = {
+    // O Go segura memória livre por padrão; o teto faz ele devolver ao sistema (eram ~43 MB alocados).
+    GOMEMLIMIT: SIDECAR_MEMORY_LIMIT,
+    ...(telegram ? { TELEGRAM_API_ID: telegram.apiId, TELEGRAM_API_HASH: telegram.apiHash } : {}),
+  };
   const command = Command.sidecar(
     "binaries/fagulha-sidecar",
     ["--data-dir", dataDir, "--whatsapp", "--telegram"],

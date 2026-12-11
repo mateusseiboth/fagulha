@@ -39,6 +39,7 @@ pub fn run() {
             credentials::delete_password,
             exit_app,
             downloads::save_download,
+            downloads::write_temp_file,
             dropped_files::read_dropped_file,
             dropped_files::pick_files,
             file_access::open_file,

@@ -63,6 +63,20 @@ pub fn save_download(app: AppHandle, request: Request<'_>) -> Result<String, Str
     Ok(path.to_string_lossy().into_owned())
 }
 
+/// Arquivo temporário para o sidecar enviar (colado, figurinha, áudio gravado): ele envia a partir
+/// de um caminho. Fica na pasta de cache do app, que o sistema pode limpar.
+#[tauri::command]
+pub fn write_temp_file(app: AppHandle, request: Request<'_>) -> Result<String, String> {
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Arquivo inválido.".into());
+    };
+    let dir = app.path().app_cache_dir().map_err(|e| format!("erro ao achar a pasta de cache: {e}"))?.join("envio");
+    fs::create_dir_all(&dir).map_err(|e| format!("erro ao criar a pasta: {e}"))?;
+    let path = unique_path(&dir, &file_name(&request));
+    fs::write(&path, bytes).map_err(|e| format!("erro ao gravar o arquivo: {e}"))?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::sanitize;

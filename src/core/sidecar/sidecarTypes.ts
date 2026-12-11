@@ -23,11 +23,36 @@ export interface SidecarMessage {
   timestamp: number;
   text?: string;
   replyTo?: { id: string; text?: string };
-  media?: {
-    kind: "image" | "sticker" | "audio" | "video" | "document";
-    mime: string;
-    fileName?: string;
-  };
+  media?: SidecarMedia;
+  /** Só nas minhas: enviada, entregue ou lida. */
+  status?: "sent" | "delivered" | "read";
+  reactions?: Array<{ emoji: string; senderId: string; senderName: string; fromMe: boolean }>;
+  edited?: boolean;
+  deleted?: boolean;
+  forwarded?: boolean;
+}
+
+export interface SidecarMember {
+  id: string;
+  name: string;
+  admin: boolean;
+}
+
+export type MediaKind = "image" | "sticker" | "audio" | "voice" | "video" | "document";
+
+export interface SidecarMedia {
+  kind: MediaKind;
+  mime: string;
+  fileName?: string;
+  size?: number;
+  durationSeconds?: number;
+  width?: number;
+  height?: number;
+  /** Miniatura JPEG em base64 que já vem na mensagem (WhatsApp). */
+  thumbnail?: string;
+  /** Caminho local, se já baixado ou se fui eu que enviei. */
+  path?: string;
+  caption?: string;
 }
 
 export interface SidecarChat {
@@ -36,4 +61,6 @@ export interface SidecarChat {
   kind: "direct" | "group" | "channel";
   unread: number;
   lastMessage?: SidecarMessage;
+  /** Foto já baixada (JPEG). */
+  avatarPath?: string;
 }

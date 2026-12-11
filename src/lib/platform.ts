@@ -57,6 +57,8 @@ export interface Platform {
     bytes: Uint8Array<ArrayBuffer>,
     options?: { sent?: boolean },
   ): Promise<string>;
+  /** Arquivo temporário para o sidecar enviar (colado, figurinha, áudio gravado). Devolve o caminho. */
+  writeTempFile(name: string, bytes: Uint8Array<ArrayBuffer>): Promise<string>;
   /** URL que o webview consegue carregar para um arquivo salvo (imagem, vídeo, PDF). */
   fileUrl(path: string): string;
   openPath(path: string): Promise<void>;
@@ -112,6 +114,10 @@ const createTauriPlatform = (): Platform => ({
       },
     }),
   fileUrl: (path) => convertFileSrc(path),
+  writeTempFile: (name, bytes) =>
+    invoke<string>("write_temp_file", bytes, {
+      headers: { "x-file-name": encodeURIComponent(name) },
+    }),
   openPath: (path) => invoke("open_file", { path }),
   revealPath: (path) => invoke("reveal_file", { path }),
   pickFiles: async () => {
@@ -177,6 +183,7 @@ const createBrowserPlatform = (): Platform => {
       return name;
     },
     fileUrl: (path) => path,
+    writeTempFile: async (name) => name,
     openPath: async () => {},
     revealPath: async () => {},
     openWith: async () => {},

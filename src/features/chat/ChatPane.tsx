@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { Upload } from "lucide-react";
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import { platform } from "@lib/platform";
@@ -23,6 +24,25 @@ const EmptyChat = () => (
     </div>
   </div>
 );
+
+/** Mensagens que ficam na memória de uma conversa que saiu da tela. */
+const KEEP_WHEN_HIDDEN = 80;
+
+/**
+ * Ao trocar de conversa, a anterior fica só com as últimas mensagens e o cache do histórico dela é
+ * descartado: voltando, o React Query busca de novo (sem buraco entre o que ficou e o antigo).
+ */
+const useTrimOnLeave = (activeId: string | undefined) => {
+  const queryClient = useQueryClient();
+  useEffect(
+    () => () => {
+      if (!activeId) return;
+      useChatStore.getState().trimConversation(activeId, KEEP_WHEN_HIDDEN);
+      queryClient.removeQueries({ queryKey: ["history", activeId] });
+    },
+    [activeId, queryClient],
+  );
+};
 
 const hasFiles = (event: DragEvent) => event.dataTransfer.types.includes("Files");
 
@@ -90,6 +110,7 @@ export const ChatPane = () => {
   const { dragging, handlers } = useFileDrop(activeId);
   useMarkDisplayed(activeId ?? "");
   useFileHistory(activeId);
+  useTrimOnLeave(activeId);
   useSearchShortcut();
   const searchOpen = useUiStore((s) => s.searchOpen);
   const galleryOpen = useUiStore((s) => s.galleryOpen);
