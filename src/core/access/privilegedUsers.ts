@@ -1,6 +1,6 @@
 /**
- * Quem usa os recursos restritos (decisão do dono): criptografia e WhatsApp. Lista única: o cadeado
- * e as abas leem daqui.
+ * Quem usa os recursos restritos (decisão do dono): criptografia, WhatsApp e Telegram.
+ * Lista única: o cadeado e as abas leem daqui.
  */
 import type { ExternalProvider } from "@core/sidecar/sidecarTypes";
 
@@ -15,7 +15,7 @@ export const isPrivilegedUser = (jid: string) =>
 
 const PROVIDER_ACCESS: Record<ExternalProvider, (me: string) => boolean> = {
   whatsapp: isPrivilegedUser,
-  telegram: () => true,
+  telegram: isPrivilegedUser,
 };
 
 export const canUseProvider = (provider: ExternalProvider, me: string) =>

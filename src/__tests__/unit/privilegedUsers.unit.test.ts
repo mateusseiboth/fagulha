@@ -1,5 +1,5 @@
 /**
- * Recursos só para os usuários da lista restrita: criptografia e WhatsApp. Uma lista só. Puro.
+ * Recursos só para os usuários da lista restrita: criptografia, WhatsApp e Telegram. Uma lista só. Puro.
  */
 import { describe, expect, test } from "bun:test";
 import { canUseProvider, isPrivilegedUser } from "@core/access/privilegedUsers";
@@ -18,9 +18,10 @@ describe("isPrivilegedUser", () => {
 });
 
 describe("canUseProvider", () => {
-  test("WhatsApp só para os três; Telegram para todos", () => {
+  test("WhatsApp e Telegram só para os três", () => {
     expect(canUseProvider("whatsapp", MARCOS)).toBe(true);
+    expect(canUseProvider("telegram", MARCOS)).toBe(true);
     expect(canUseProvider("whatsapp", VALENTINA)).toBe(false);
-    expect(canUseProvider("telegram", VALENTINA)).toBe(true);
+    expect(canUseProvider("telegram", VALENTINA)).toBe(false);
   });
 });

@@ -23,7 +23,7 @@ const PROVIDERS: Array<{
   { id: "telegram", label: "Telegram", icon: Send, external: true },
 ];
 
-/** WhatsApp só para os usuários restritos; o chat da empresa é de todos. */
+/** WhatsApp e Telegram só para os usuários restritos; o chat da empresa é de todos. */
 const isAllowed = (provider: Provider, me: string) =>
   provider === "xmpp" || canUseProvider(provider, me);
 

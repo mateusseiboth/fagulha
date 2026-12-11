@@ -75,8 +75,9 @@ docs/            protocolo do sidecar e logo de referência
 
 ## WhatsApp e Telegram
 
-Os botões ficam escondidos na barra lateral: **Ctrl+B** mostra e esconde. O WhatsApp é só para
-os usuários da lista restrita (`@core/access/privilegedUsers`); para os demais ele não aparece nem conecta.
+Os botões ficam escondidos na barra lateral: **Ctrl+B** mostra e esconde. WhatsApp e Telegram são
+só para os usuários da lista restrita (`@core/access/privilegedUsers`); para os demais não aparecem nem
+conectam.
 
 Ficam num processo Go à parte (`sidecar/`), empacotado junto com o app, com dados e contatos
 **100% separados** do XMPP e guardados só neste computador (`<dados do app>/sidecar`). O contrato

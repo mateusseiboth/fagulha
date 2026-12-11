@@ -107,7 +107,7 @@ const EVENT_HANDLERS: Record<string, (provider: ExternalProvider, data: unknown)
   },
 };
 
-/** WhatsApp só para os usuários restritos; quem não pode nem conecta nem recebe evento. */
+/** WhatsApp e Telegram só para os usuários restritos; quem não pode nem conecta nem recebe evento. */
 const allowedProviders = () =>
   PROVIDERS.filter((p) => canUseProvider(p, useAccountStore.getState().me ?? ""));
 
