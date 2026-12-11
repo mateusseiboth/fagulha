@@ -4,6 +4,7 @@ import type { MessageContent } from "@core/dino/dinoContent";
 import type { ClientFamily, ConversationKind } from "@core/encryption/encryptionPolicy";
 import type { ChatMessage } from "@core/xmpp/stanzas/message";
 import { useChatStore } from "@stores/useChatStore";
+import { playEffects } from "@features/effects/playEffects";
 import { getSession } from "@features/xmpp/xmppRuntime";
 
 export class OfflineError extends Error {
@@ -31,6 +32,8 @@ export const useSendMessage = () =>
       // Na sala o servidor devolve o eco da própria mensagem; a deduplicação pelo id junta os dois.
       useChatStore.getState().addMessages([message]);
       useChatStore.getState().setReplyTo(undefined);
+      // Como no Dino: quem manda /party ou /space também vê o efeito.
+      playEffects([message]);
       return message;
     },
   });

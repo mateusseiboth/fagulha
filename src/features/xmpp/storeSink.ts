@@ -2,15 +2,14 @@
  * Liga a sessão às stores e aos efeitos colaterais de quem recebe: notificação, efeito visual e
  * `/attention` trazendo a janela para frente (mesmo minimizada, como no Dino).
  */
+import { playEffects } from "@features/effects/playEffects";
 import { buildNotificationTarget } from "@core/chat/notificationTarget";
 import { previewOf } from "@core/chat/preview";
-import type { DinoEvent } from "@core/dino/dinoContent";
 import { bareJid, localOf } from "@core/xmpp/jid";
 import type { ChatMessage } from "@core/xmpp/stanzas/message";
 import type { SessionSink } from "@core/xmpp/xmppSession";
 import { platform } from "@lib/platform";
 import { useChatStore } from "@stores/useChatStore";
-import { useEffectsStore } from "@stores/useEffectsStore";
 import { onFileOffer, onFileProgress, onFileReceived } from "@features/transfer/fileActions";
 import { onPhotoHash, prefetchAvatars } from "@features/avatars/avatarService";
 import { answerVacation } from "@features/settings/vacationResponder";
@@ -25,19 +24,12 @@ const senderLabel = (m: ChatMessage) =>
     ? `${m.senderName ?? ""} em ${localOf(m.conversationId)}`
     : displayNameOf(m.from);
 
-const EVENT_REACTIONS: Record<DinoEvent, () => void> = {
-  attention: () => {
-    useEffectsStore.getState().play("attention");
-    void platform.bringToFront();
-  },
-  party: () => useEffectsStore.getState().play("party"),
-  space: () => useEffectsStore.getState().play("space"),
-};
-
+/**
+ * Recebidas e cópias (carbons) do meu outro aparelho. O que envio daqui já rodou no envio (e o eco
+ * da sala voltaria a rodar).
+ */
 const reactToEvents = (messages: ChatMessage[]) =>
-  messages
-    .filter((m) => m.direction === "in" && m.content.kind === "event")
-    .forEach((m) => m.content.kind === "event" && EVENT_REACTIONS[m.content.event]());
+  playEffects(messages.filter((m) => m.direction === "in" || m.carbon));
 
 /** Mensagem que chegou agora (não histórico). Mais de 2 min de atraso é entrega offline: não notifica um por um. */
 const FRESH_MS = 2 * 60_000;
