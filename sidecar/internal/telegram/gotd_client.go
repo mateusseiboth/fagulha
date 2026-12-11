@@ -89,6 +89,8 @@ type gotdClient struct {
 	run      *gotdRun
 	self     *domain.Account
 	listener Listener
+	names    map[string]string
+	stickers stickerCache
 }
 
 func newGotdClient(ctx context.Context, db *sql.DB, credentials Credentials) (*gotdClient, error) {
@@ -107,9 +109,11 @@ func newGotdClient(ctx context.Context, db *sql.DB, credentials Credentials) (*g
 		peers:       peers,
 		dispatcher:  tg.NewUpdateDispatcher(),
 		listener:    noopListener{},
+		names:       map[string]string{},
 	}
 	c.dispatcher.OnNewMessage(c.handleNewMessage)
 	c.dispatcher.OnNewChannelMessage(c.handleNewChannelMessage)
+	c.registerActivityHandlers()
 	return c, nil
 }
 
@@ -243,6 +247,7 @@ func (c *gotdClient) followUpdates(ctx context.Context, run *gotdRun) error {
 	if err != nil {
 		return fmt.Errorf("erro ao ler conta do Telegram: %w", err)
 	}
+	go c.keepOnline(ctx, run.client.API())
 	return run.gaps.Run(ctx, run.client.API(), selfID, updates.AuthOptions{})
 }
 
@@ -370,15 +375,32 @@ func (c *gotdClient) logoutRemote(ctx context.Context) {
 	}
 }
 
+// dialogFolders: the main list and the archive; Telegram lists each folder apart.
+var dialogFolders = []func(*tg.MessagesGetDialogsRequest){
+	func(*tg.MessagesGetDialogsRequest) {},
+	func(request *tg.MessagesGetDialogsRequest) { request.SetFolderID(archiveFolderID) },
+}
+
 func (c *gotdClient) FetchDialogs(ctx context.Context) ([]Dialog, error) {
 	run, err := c.currentRun()
 	if err != nil {
 		return nil, err
 	}
-	result, err := run.client.API().MessagesGetDialogs(ctx, &tg.MessagesGetDialogsRequest{
-		OffsetPeer: &tg.InputPeerEmpty{},
-		Limit:      dialogLimit,
-	})
+	all := []Dialog{}
+	for _, inFolder := range dialogFolders {
+		dialogs, err := c.fetchDialogFolder(ctx, run, inFolder)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, dialogs...)
+	}
+	return all, nil
+}
+
+func (c *gotdClient) fetchDialogFolder(ctx context.Context, run *gotdRun, inFolder func(*tg.MessagesGetDialogsRequest)) ([]Dialog, error) {
+	request := &tg.MessagesGetDialogsRequest{OffsetPeer: &tg.InputPeerEmpty{}, Limit: dialogLimit}
+	inFolder(request)
+	result, err := run.client.API().MessagesGetDialogs(ctx, request)
 	if err != nil {
 		return nil, fmt.Errorf("erro ao listar conversas do Telegram: %w", err)
 	}
@@ -542,6 +564,7 @@ func entitiesOf(result any) tg.Entities {
 }
 
 func (c *gotdClient) savePeers(ctx context.Context, entities tg.Entities) {
+	c.rememberNames(entities)
 	for _, peer := range peerRecordsOf(entities) {
 		if err := c.peers.Save(ctx, peer); err != nil {
 			log.Printf("[STORE] erro ao salvar contato %s do Telegram: %v", peer.ChatID, err)
@@ -579,5 +602,12 @@ func (c *gotdClient) Close() error {
 // noopListener avoids nil checks before the provider registers itself.
 type noopListener struct{}
 
-func (noopListener) OnMessage(history.ChatInfo, domain.Message) {}
-func (noopListener) OnStopped(error)                            {}
+func (noopListener) OnMessage(history.ChatInfo, domain.Message)          {}
+func (noopListener) OnStopped(error)                                     {}
+func (noopListener) OnMessageChanged(string, string, chat.MessageChange) {}
+func (noopListener) OnOutboxRead(string, int)                            {}
+func (noopListener) OnTyping(domain.Typing)                              {}
+func (noopListener) OnPresence(domain.Presence)                          {}
+func (noopListener) OnChatMuted(string, int64)                           {}
+func (noopListener) OnChatArchived(string, bool)                         {}
+func (noopListener) OnStickersChanged()                                  {}

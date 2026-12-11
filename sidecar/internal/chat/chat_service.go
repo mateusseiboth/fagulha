@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"sync"
 	"time"
 
 	"github.com/mateusseiboth/fagulha/sidecar/internal/domain"
@@ -30,6 +31,8 @@ type ListMessagesParams struct {
 type TitleResolver func(ctx context.Context, chat history.ChatInfo) history.ChatInfo
 
 type ChatService struct {
+	// changes serializes read-modify-write of stored messages; network events arrive concurrently.
+	changes sync.Mutex
 	store   *history.HistoryStore
 	emitter domain.Emitter
 	prefix  string
@@ -247,6 +250,112 @@ func (s *ChatService) emitChat(ctx context.Context, chatID string) error {
 	updated.AvatarPath = s.avatars.Find(chatID)
 	s.emitter.Emit(s.prefix+".chat", updated)
 	return nil
+}
+
+// UpdateMessage applies change to a stored message and, when something changed, saves it and tells the
+// UI with the same id. A message that is the last of its chat also refreshes the chat.
+func (s *ChatService) UpdateMessage(ctx context.Context, chatID, id string, change MessageChange) (domain.Message, error) {
+	s.changes.Lock()
+	defer s.changes.Unlock()
+	msg, err := s.FindMessage(ctx, chatID, id)
+	if err != nil {
+		return msg, err
+	}
+	if !change(&msg) {
+		return msg, nil
+	}
+	if err := s.store.ReplaceMessage(ctx, msg); err != nil {
+		return msg, serviceError("atualizar mensagem", err)
+	}
+	s.emitter.Emit(s.prefix+".message", msg)
+	s.emitChatWhenLast(ctx, msg)
+	return msg, nil
+}
+
+// ApplyRemoteChange is UpdateMessage for network events: a message this history never had (older
+// than the first sync, or already deleted here) is not an error.
+func (s *ChatService) ApplyRemoteChange(ctx context.Context, chatID, id string, change MessageChange) {
+	_, err := s.UpdateMessage(ctx, chatID, id, change)
+	if err == nil || errors.Is(err, history.ErrNotFound) {
+		return
+	}
+	log.Printf("[SERVICE] erro ao atualizar mensagem %s de %s: %v", id, chatID, err)
+}
+
+func (s *ChatService) emitChatWhenLast(ctx context.Context, msg domain.Message) {
+	current, err := s.store.FindChat(ctx, msg.ChatID)
+	if err != nil || current.LastMessage == nil || current.LastMessage.ID != msg.ID {
+		return
+	}
+	current.AvatarPath = s.avatars.Find(msg.ChatID)
+	s.emitter.Emit(s.prefix+".chat", current)
+}
+
+// RemoveMessage deletes a message only from this history ("delete for me").
+func (s *ChatService) RemoveMessage(ctx context.Context, chatID, id string) error {
+	err := s.store.DeleteMessage(ctx, chatID, id)
+	if errors.Is(err, history.ErrNotFound) {
+		return messageNotFound(err)
+	}
+	if err != nil {
+		return serviceError("apagar mensagem", err)
+	}
+	return s.emitChat(ctx, chatID)
+}
+
+// ownUnreadLimit bounds how far back a "read up to here" update looks for my messages.
+const ownUnreadLimit = 500
+
+func (s *ChatService) ListOwnUnread(ctx context.Context, chatID string) ([]domain.Message, error) {
+	msgs, err := s.store.ListOwnUnread(ctx, chatID, ownUnreadLimit)
+	if err != nil {
+		return nil, serviceError("listar mensagens minhas não lidas", err)
+	}
+	return msgs, nil
+}
+
+func (s *ChatService) FindChatsOfMessage(ctx context.Context, id string) ([]string, error) {
+	chats, err := s.store.FindChatsOfMessage(ctx, id)
+	if err != nil {
+		return nil, serviceError("procurar conversa da mensagem", err)
+	}
+	return chats, nil
+}
+
+// SetMute applies a mute that changed in the account (0 not muted, history.MutedForever).
+func (s *ChatService) SetMute(ctx context.Context, chatID string, mutedUntil int64) {
+	changed, err := s.store.SaveMute(ctx, chatID, mutedUntil)
+	s.notifySetting(ctx, chatID, changed, err)
+}
+
+// SetArchived applies an archive or unarchive that happened in the account.
+func (s *ChatService) SetArchived(ctx context.Context, chatID string, archived bool) {
+	changed, err := s.store.SaveArchived(ctx, chatID, archived)
+	s.notifySetting(ctx, chatID, changed, err)
+}
+
+func (s *ChatService) notifySetting(ctx context.Context, chatID string, changed bool, err error) {
+	if err != nil {
+		log.Printf("[SERVICE] erro ao salvar configuração do chat %s: %v", chatID, err)
+		return
+	}
+	if changed {
+		s.NotifyChat(ctx, chatID)
+	}
+}
+
+// EmitStickers tells the UI the sticker list changed; it asks stickers.list again.
+func (s *ChatService) EmitStickers() {
+	s.emitter.Emit(s.prefix+".stickers", struct{}{})
+}
+
+// EmitTyping and EmitPresence pass along what is never stored.
+func (s *ChatService) EmitTyping(typing domain.Typing) {
+	s.emitter.Emit(s.prefix+".typing", typing)
+}
+
+func (s *ChatService) EmitPresence(presence domain.Presence) {
+	s.emitter.Emit(s.prefix+".presence", presence)
 }
 
 func messageNotFound(err error) error {

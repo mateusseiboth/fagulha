@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 
 	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/proto/waWeb"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
 	"google.golang.org/protobuf/proto"
@@ -143,7 +144,36 @@ func translateMessage(evt *events.Message) (domain.Message, bool) {
 		Text:       text,
 		ReplyTo:    extractReplyTo(evt.Message),
 		Media:      media,
+		Status:     statusOf(evt),
+		Forwarded:  isForwarded(evt.Message),
 	}, true
+}
+
+// webStatuses: a history sync copy of my message says how far it got; a live one was just sent.
+var webStatuses = map[waWeb.WebMessageInfo_Status]domain.MessageStatus{
+	waWeb.WebMessageInfo_SERVER_ACK:   domain.StatusSent,
+	waWeb.WebMessageInfo_DELIVERY_ACK: domain.StatusDelivered,
+	waWeb.WebMessageInfo_READ:         domain.StatusRead,
+	waWeb.WebMessageInfo_PLAYED:       domain.StatusRead,
+}
+
+func statusOf(evt *events.Message) domain.MessageStatus {
+	if !evt.Info.IsFromMe {
+		return ""
+	}
+	if status, found := webStatuses[evt.SourceWebMsg.GetStatus()]; found {
+		return status
+	}
+	return domain.StatusSent
+}
+
+func isForwarded(msg *waE2E.Message) bool {
+	for _, extract := range contextExtractors {
+		if extract(msg).GetIsForwarded() {
+			return true
+		}
+	}
+	return false
 }
 
 func firstText(msg *waE2E.Message, extractors []func(*waE2E.Message) string) string {

@@ -129,10 +129,6 @@ func (c *whatsmeowClient) SendMedia(ctx context.Context, media chat.OutgoingMedi
 	if err := c.media.Save(ctx, media.ChatID, resp.ID, msg); err != nil {
 		return chat.SentMessage{}, err
 	}
-	return chat.SentMessage{
-		ID:        resp.ID,
-		Timestamp: resp.Timestamp.UnixMilli(),
-		SenderID:  c.ownID(),
-		ChatKind:  chatKindOf(chatJID),
-	}, nil
+	c.notifyStickerUsed(&media.Media)
+	return c.buildSentTo(chatJID, resp.ID, resp.Timestamp.UnixMilli()), nil
 }

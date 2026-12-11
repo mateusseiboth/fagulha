@@ -27,6 +27,13 @@ CREATE TABLE IF NOT EXISTS fagulha_messages (
 	media_file_name TEXT,
 	UNIQUE (chat_id, id)
 );
+-- Account settings of a chat (mute, archive). Kept apart from fagulha_chats because the network may
+-- send them before the first message creates the chat. muted_until: 0 not muted, -1 forever, else ms.
+CREATE TABLE IF NOT EXISTS fagulha_chat_settings (
+	chat_id     TEXT PRIMARY KEY,
+	muted_until INTEGER NOT NULL DEFAULT 0,
+	archived    INTEGER NOT NULL DEFAULT 0
+);
 CREATE INDEX IF NOT EXISTS fagulha_messages_page ON fagulha_messages (chat_id, timestamp, seq);
 CREATE INDEX IF NOT EXISTS fagulha_chats_recent ON fagulha_chats (last_timestamp);
 `
@@ -45,8 +52,17 @@ var addedColumns = []struct {
 	{"fagulha_messages", "media_thumbnail", "TEXT"},
 	{"fagulha_messages", "media_path", "TEXT"},
 	{"fagulha_messages", "media_caption", "TEXT"},
+	{"fagulha_messages", "status", "TEXT"},
+	{"fagulha_messages", "reactions", "TEXT"},
+	{"fagulha_messages", "edited", "INTEGER NOT NULL DEFAULT 0"},
+	{"fagulha_messages", "deleted", "INTEGER NOT NULL DEFAULT 0"},
+	{"fagulha_messages", "forwarded", "INTEGER NOT NULL DEFAULT 0"},
 }
 
 const messageColumns = `m.id, m.chat_id, m.sender_id, m.sender_name, m.from_me, m.timestamp, m.text,
 	m.reply_to_id, m.reply_to_text, m.media_kind, m.media_mime, m.media_file_name, m.media_size,
-	m.media_duration, m.media_width, m.media_height, m.media_thumbnail, m.media_path, m.media_caption`
+	m.media_duration, m.media_width, m.media_height, m.media_thumbnail, m.media_path, m.media_caption,
+	m.status, m.reactions, m.edited, m.deleted, m.forwarded`
+
+// statusRank orders the stored status of a message, so a late copy never moves it back.
+const statusRank = `CASE %s WHEN 'read' THEN 3 WHEN 'delivered' THEN 2 WHEN 'sent' THEN 1 ELSE 0 END`

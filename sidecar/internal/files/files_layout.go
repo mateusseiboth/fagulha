@@ -10,6 +10,7 @@ import (
 const (
 	avatarsFolder = "avatars"
 	mediaFolder   = "media"
+	stickerFolder = "stickers"
 	avatarExt     = ".jpg"
 )
 
@@ -31,12 +32,28 @@ func (l Layout) MediaPath(chatID, messageID, fileName string) string {
 	return filepath.Join(l.root, mediaFolder, SafeName(chatID), SafeName(messageID)+"-"+SafeName(fileName))
 }
 
+// StickerPath is <root>/stickers/<id><ext>, for the stickers of the account.
+func (l Layout) StickerPath(id, mime string) string {
+	return filepath.Join(l.root, stickerFolder, SafeName(id)+ExtensionOf(mime))
+}
+
 // Clear removes the photos and media of the account; the database is left to its own store.
 func (l Layout) Clear() error {
-	for _, folder := range []string{avatarsFolder, mediaFolder} {
+	for _, folder := range []string{avatarsFolder, mediaFolder, stickerFolder} {
 		if err := os.RemoveAll(filepath.Join(l.root, folder)); err != nil {
 			return fmt.Errorf("erro ao apagar pasta %s: %w", folder, err)
 		}
+	}
+	return nil
+}
+
+// Move renames a finished file to its final name, replacing an older copy.
+func Move(from, to string) error {
+	if from == to {
+		return nil
+	}
+	if err := os.Rename(from, to); err != nil {
+		return fmt.Errorf("erro ao mover %s: %w", from, err)
 	}
 	return nil
 }

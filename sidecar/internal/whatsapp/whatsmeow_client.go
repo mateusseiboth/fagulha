@@ -45,6 +45,7 @@ type whatsmeowClient struct {
 	events    map[reflect.Type]func(any)
 
 	media     *mediaStore
+	stickers  *stickerStore
 	downloads *http.Client
 
 	mu       sync.RWMutex
@@ -68,6 +69,10 @@ func newWhatsmeowClient(ctx context.Context, db *sql.DB) (*whatsmeowClient, erro
 	if err := media.Migrate(ctx); err != nil {
 		return nil, err
 	}
+	stickers := newStickerStore(db)
+	if err := stickers.Migrate(ctx); err != nil {
+		return nil, err
+	}
 	lifetime, cancel := context.WithCancel(context.Background())
 	c := &whatsmeowClient{
 		container: container,
@@ -76,6 +81,7 @@ func newWhatsmeowClient(ctx context.Context, db *sql.DB) (*whatsmeowClient, erro
 		cancel:    cancel,
 		listener:  noopListener{},
 		media:     media,
+		stickers:  stickers,
 		downloads: &http.Client{Timeout: downloadTimeout},
 	}
 	c.events = c.buildEventHandlers()
@@ -85,6 +91,8 @@ func newWhatsmeowClient(ctx context.Context, db *sql.DB) (*whatsmeowClient, erro
 
 func (c *whatsmeowClient) useDevice(device *store.Device) {
 	client := whatsmeow.NewClient(device, c.logger.Sub("Client"))
+	// Favorite stickers, mutes and archives also come from a full sync, not only from later changes.
+	client.EmitAppStateEventsOnFullSync = true
 	client.AddEventHandler(c.handleEvent)
 	book := whatsmeowContactBook{client: client}
 	names := newNameResolver(book, book, func() string { return ownNameOf(client.Store) })
@@ -201,6 +209,9 @@ func (c *whatsmeowClient) Logout(ctx context.Context) error {
 		return err
 	}
 	c.replaceDevice()
+	if err := c.stickers.Clear(ctx); err != nil {
+		return err
+	}
 	return c.media.Clear(ctx)
 }
 
@@ -300,6 +311,13 @@ func (c *whatsmeowClient) buildEventHandlers() map[reflect.Type]func(any) {
 	bind(handlers, func(evt *events.JoinedGroup) { c.renameGroup(evt.JID, evt.Name) })
 	bind(handlers, func(*events.AppStateSyncComplete) { c.currentListener().OnNamesSynced() })
 	bind(handlers, func(evt *events.Picture) { c.currentListener().OnPictureChanged(evt.JID.ToNonAD().String()) })
+	bind(handlers, c.onReceipt)
+	bind(handlers, c.onChatPresence)
+	bind(handlers, c.onPresence)
+	bind(handlers, c.onMute)
+	bind(handlers, c.onArchive)
+	bind(handlers, c.onAppState)
+	bind(handlers, func(*events.PushNameSetting) { go c.announceAvailable() })
 	return handlers
 }
 
@@ -337,15 +355,30 @@ func (c *whatsmeowClient) deleteLocalSession() {
 	if err := c.media.Clear(c.lifetime); err != nil {
 		log.Printf("[ERROR] erro ao apagar dados de mídia após logout remoto: %v", err)
 	}
+	if err := c.stickers.Clear(c.lifetime); err != nil {
+		log.Printf("[ERROR] erro ao apagar figurinhas após logout remoto: %v", err)
+	}
 }
 
 func (c *whatsmeowClient) onMessage(evt *events.Message) {
+	if c.applyUpdate(evt) {
+		return
+	}
 	msg, ok := c.translate(evt)
 	if !ok {
 		return
 	}
 	info := c.currentNames().resolveChat(c.lifetime, evt.Info.Chat, titleHintOf(evt.Info))
 	c.currentListener().OnMessage(info, msg)
+	c.notifyStickerUsed(msg.Media)
+}
+
+// notifyStickerUsed: a sticker sent or received joins the recent ones.
+func (c *whatsmeowClient) notifyStickerUsed(media *domain.Media) {
+	if media == nil || media.Kind != domain.MediaKindSticker {
+		return
+	}
+	c.currentListener().OnStickersChanged()
 }
 
 // translate converts the message, names its sender and keeps what is needed to download its file.
@@ -355,6 +388,7 @@ func (c *whatsmeowClient) translate(evt *events.Message) (domain.Message, bool) 
 		return msg, false
 	}
 	msg.SenderName = c.currentNames().resolveSender(c.lifetime, evt.Info)
+	msg.Reactions = c.historyReactions(evt)
 	if err := c.media.Save(c.lifetime, msg.ChatID, msg.ID, evt.Message); err != nil {
 		log.Printf("[ERROR] erro ao guardar dados de download de %s: %v", msg.ID, err)
 	}
@@ -372,7 +406,9 @@ func titleHintOf(info types.MessageInfo) string {
 
 func (c *whatsmeowClient) onConnected(*events.Connected) {
 	c.currentListener().OnConnected()
+	go c.announceAvailable()
 	go c.syncGroupNames()
+	go c.resyncAppStateOnce()
 }
 
 // syncGroupNames fills the group cache in one call, so chats saved without name get theirs.
@@ -463,3 +499,9 @@ func (noopListener) OnHistoryChat(history.ChatInfo, int, []domain.Message) {}
 func (noopListener) OnChatRenamed(history.ChatInfo)                        {}
 func (noopListener) OnNamesSynced()                                        {}
 func (noopListener) OnPictureChanged(string)                               {}
+func (noopListener) OnMessageChanged(string, string, chat.MessageChange)   {}
+func (noopListener) OnTyping(domain.Typing)                                {}
+func (noopListener) OnPresence(domain.Presence)                            {}
+func (noopListener) OnChatMuted(string, int64)                             {}
+func (noopListener) OnChatArchived(string, bool)                           {}
+func (noopListener) OnStickersChanged()                                    {}

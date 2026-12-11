@@ -86,3 +86,43 @@ func (u *unconfiguredClient) Close() error {
 	}
 	return nil
 }
+
+func (u *unconfiguredClient) SubscribePresence(context.Context, string) error {
+	return missingConfiguration()
+}
+
+func (u *unconfiguredClient) SendTyping(context.Context, string, domain.TypingState) error {
+	return missingConfiguration()
+}
+
+func (u *unconfiguredClient) React(context.Context, domain.Message, string) error {
+	return missingConfiguration()
+}
+
+func (u *unconfiguredClient) Revoke(context.Context, domain.Message) error {
+	return missingConfiguration()
+}
+
+func (u *unconfiguredClient) Edit(context.Context, domain.Message, string) error {
+	return missingConfiguration()
+}
+
+func (u *unconfiguredClient) Forward(context.Context, domain.Message, string) (chat.SentMessage, error) {
+	return chat.SentMessage{}, missingConfiguration()
+}
+
+func (u *unconfiguredClient) ListMembers(context.Context, string) ([]domain.Member, error) {
+	return nil, missingConfiguration()
+}
+
+func (u *unconfiguredClient) ListStickers(context.Context) ([]domain.StickerItem, error) {
+	return nil, missingConfiguration()
+}
+
+func (u *unconfiguredClient) DownloadSticker(context.Context, string, io.Writer) (domain.StickerItem, error) {
+	return domain.StickerItem{}, missingConfiguration()
+}
+
+func (u *unconfiguredClient) SendSticker(context.Context, chat.OutgoingSticker) (chat.SentMessage, domain.Media, error) {
+	return chat.SentMessage{}, domain.Media{}, missingConfiguration()
+}

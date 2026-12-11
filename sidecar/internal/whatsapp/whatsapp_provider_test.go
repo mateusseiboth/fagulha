@@ -186,7 +186,7 @@ func TestSendStoresMessageAndReturnsIt(t *testing.T) {
 
 	want := domain.Message{
 		ID: "S1", ChatID: anaChat.ID, SenderID: me.ID, SenderName: "Eu", FromMe: true, Timestamp: 5000,
-		Text: "resposta", ReplyTo: &domain.ReplyTo{ID: "R1", Text: original.Text},
+		Text: "resposta", ReplyTo: &domain.ReplyTo{ID: "R1", Text: original.Text}, Status: domain.StatusSent,
 	}
 	assertMessage(t, got, want)
 	if client.lastText.ReplyTo == nil || client.lastText.ReplyTo.ID != "R1" || client.lastText.Text != "resposta" {

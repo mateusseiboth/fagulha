@@ -340,12 +340,16 @@ export const reactToMessage = (
   emoji: string,
 ) => call(provider, "messages.react", { chatId, messageId, emoji });
 
-export const deleteMessage = (
+/** "Para mim" não gera evento do sidecar (contrato): a tela tira a mensagem sozinha. */
+export const deleteMessage = async (
   provider: ExternalProvider,
   chatId: string,
   messageId: string,
   forEveryone: boolean,
-) => call(provider, "messages.delete", { chatId, messageId, forEveryone });
+) => {
+  await call(provider, "messages.delete", { chatId, messageId, forEveryone });
+  if (!forEveryone) store().removeMessage(provider, chatId, messageId);
+};
 
 export const editMessage = async (
   provider: ExternalProvider,

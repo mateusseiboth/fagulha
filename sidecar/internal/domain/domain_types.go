@@ -34,6 +34,32 @@ const (
 	MediaKindDocument MediaKind = "document"
 )
 
+// MessageStatus is how far one of my messages got: accepted by the server, delivered or read.
+type MessageStatus string
+
+const (
+	StatusSent      MessageStatus = "sent"
+	StatusDelivered MessageStatus = "delivered"
+	StatusRead      MessageStatus = "read"
+)
+
+// statusRanks orders the statuses; a status never goes back.
+var statusRanks = map[MessageStatus]int{StatusSent: 1, StatusDelivered: 2, StatusRead: 3}
+
+// IsAfter reports whether s is further along than other.
+func (s MessageStatus) IsAfter(other MessageStatus) bool {
+	return statusRanks[s] > statusRanks[other]
+}
+
+// TypingState is what a person is doing in a chat right now.
+type TypingState string
+
+const (
+	TypingComposing TypingState = "composing"
+	TypingRecording TypingState = "recording"
+	TypingPaused    TypingState = "paused"
+)
+
 type Account struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
@@ -64,16 +90,53 @@ type Media struct {
 	Caption         string    `json:"caption,omitempty"`
 }
 
+// Reaction is one emoji on a message; each person keeps at most one per message.
+type Reaction struct {
+	Emoji      string `json:"emoji"`
+	SenderID   string `json:"senderId"`
+	SenderName string `json:"senderName"`
+	FromMe     bool   `json:"fromMe"`
+}
+
+// Message is a conversation message. Status only exists on my own messages; Deleted means it was
+// deleted for everyone, so the content is gone and only the notice stays.
 type Message struct {
-	ID         string   `json:"id"`
-	ChatID     string   `json:"chatId"`
-	SenderID   string   `json:"senderId"`
-	SenderName string   `json:"senderName"`
-	FromMe     bool     `json:"fromMe"`
-	Timestamp  int64    `json:"timestamp"`
-	Text       string   `json:"text,omitempty"`
-	ReplyTo    *ReplyTo `json:"replyTo,omitempty"`
-	Media      *Media   `json:"media,omitempty"`
+	ID         string        `json:"id"`
+	ChatID     string        `json:"chatId"`
+	SenderID   string        `json:"senderId"`
+	SenderName string        `json:"senderName"`
+	FromMe     bool          `json:"fromMe"`
+	Timestamp  int64         `json:"timestamp"`
+	Text       string        `json:"text,omitempty"`
+	ReplyTo    *ReplyTo      `json:"replyTo,omitempty"`
+	Media      *Media        `json:"media,omitempty"`
+	Status     MessageStatus `json:"status,omitempty"`
+	Reactions  []Reaction    `json:"reactions,omitempty"`
+	Edited     bool          `json:"edited,omitempty"`
+	Deleted    bool          `json:"deleted,omitempty"`
+	Forwarded  bool          `json:"forwarded,omitempty"`
+}
+
+// Member is a participant of a group, answered by chat.members.
+type Member struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	Admin bool   `json:"admin"`
+}
+
+// Typing is the data of the <p>.typing event.
+type Typing struct {
+	ChatID     string      `json:"chatId"`
+	SenderID   string      `json:"senderId"`
+	SenderName string      `json:"senderName"`
+	State      TypingState `json:"state"`
+}
+
+// Presence is the data of the <p>.presence event; LastSeen is epoch milliseconds, when known.
+type Presence struct {
+	ChatID   string `json:"chatId"`
+	Online   bool   `json:"online"`
+	LastSeen int64  `json:"lastSeen,omitempty"`
 }
 
 type Chat struct {
@@ -83,6 +146,33 @@ type Chat struct {
 	Unread      int      `json:"unread"`
 	LastMessage *Message `json:"lastMessage,omitempty"`
 	AvatarPath  string   `json:"avatarPath,omitempty"`
+	Muted       bool     `json:"muted,omitempty"`
+	// MutedUntil is epoch ms; absent while muted means forever.
+	MutedUntil int64 `json:"mutedUntil,omitempty"`
+	Archived   bool  `json:"archived,omitempty"`
+}
+
+// StickerGroup is where a sticker of the account comes from.
+type StickerGroup string
+
+const (
+	StickerGroupFavorite StickerGroup = "favorite"
+	StickerGroupRecent   StickerGroup = "recent"
+	StickerGroupSet      StickerGroup = "set"
+)
+
+// StickerItem is one sticker of the account, answered by stickers.list. ID is stable: the file
+// SHA-256 in hex on WhatsApp, the document id on Telegram.
+type StickerItem struct {
+	ID        string       `json:"id"`
+	Group     StickerGroup `json:"group"`
+	SetTitle  string       `json:"setTitle,omitempty"`
+	Mime      string       `json:"mime"`
+	Animated  bool         `json:"animated,omitempty"`
+	Width     int          `json:"width,omitempty"`
+	Height    int          `json:"height,omitempty"`
+	Path      string       `json:"path,omitempty"`
+	Thumbnail string       `json:"thumbnail,omitempty"`
 }
 
 // Emitter publishes protocol events (lines without id) to the UI.

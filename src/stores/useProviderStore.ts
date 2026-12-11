@@ -38,6 +38,7 @@ interface ProviderStore {
   setChats(provider: ExternalProvider, chats: readonly SidecarChat[]): void;
   addMessages(provider: ExternalProvider, messages: readonly SidecarMessage[]): void;
   openChat(provider: ExternalProvider, chatId: string | undefined): void;
+  removeMessage(provider: ExternalProvider, chatId: string, messageId: string): void;
   /** Conversa que saiu da tela fica só com as últimas mensagens (memória). */
   trimMessages(provider: ExternalProvider, chatId: string, keep: number): void;
   setWanted(provider: ExternalProvider, wanted: boolean): void;
@@ -92,6 +93,16 @@ export const useProviderStore = create<ProviderStore>()(
         set((s) => updateData(s, provider, (d) => applyChats(d, chats))),
       addMessages: (provider, messages) =>
         set((s) => updateData(s, provider, (d) => applyMessages(d, messages))),
+      removeMessage: (provider, chatId, messageId) =>
+        set((s) =>
+          updateData(s, provider, (d) => ({
+            ...d,
+            messages: {
+              ...d.messages,
+              [chatId]: (d.messages[chatId] ?? []).filter((m) => m.id !== messageId),
+            },
+          })),
+        ),
       trimMessages: (provider, chatId, keep) =>
         set((s) =>
           updateData(s, provider, (d) => {

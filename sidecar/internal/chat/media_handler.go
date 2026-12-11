@@ -134,6 +134,7 @@ func (h *messagingHandler) buildSentMedia(params sendMediaParams, outgoing Outgo
 		Timestamp:  sent.Timestamp,
 		ReplyTo:    buildReplyTo(outgoing.ReplyTo),
 		Media:      &media,
+		Status:     domain.StatusSent,
 	}
 }
 

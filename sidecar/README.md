@@ -96,6 +96,36 @@ Códigos de saída: `0` normal, `1` falha ao ler o stdin, `2` argumentos inváli
   arquivo for Ogg/Opus; senão sai como áudio. A cópia do que foi enviado fica em `media/`.
 - `avatar` nunca falha por rede: desconectado ou com erro, devolve o cache (ou `{}`).
 - A legenda de imagem, vídeo e documento vai em `media.caption`, não em `text`.
+- Ao conectar, o sidecar se anuncia disponível (WhatsApp `SendPresence(available)`; Telegram
+  `account.updateStatus` renovado a cada 4 min enquanto conectado). Sem isso o WhatsApp não manda
+  presença nem "digitando".
+- `presence.subscribe` só vale para conversa direta (grupo responde `{}` sem efeito). No Telegram ele lê o
+  status atual na hora e emite `<p>.presence`; as mudanças seguintes chegam sozinhas.
+- `status` das minhas mensagens: WhatsApp pelos recibos (`delivered`, `read`; áudio ouvido conta como
+  lido; em grupo basta o primeiro recibo). Telegram não tem entregue: fica `sent` até o
+  `read_outbox_max_id` (diálogos e `updateReadHistoryOutbox`) dizer `read`. O status nunca volta.
+- Mudança numa mensagem do histórico (status, reação, edição, apagada para todos) sai como
+  `<p>.message` com o mesmo `id`. Mensagem apagada para todos fica com `deleted: true`, sem texto nem
+  mídia, e não é preenchida de novo por uma nova entrega.
+- `messages.delete` com `forEveryone: false` só tira do histórico local (funciona offline e não emite
+  `<p>.message`; a UI remove da tela). `forEveryone: true` só nas minhas mensagens.
+- `messages.edit` só nas minhas mensagens de texto. `messages.forward` no WhatsApp reaproveita a mídia já
+  no servidor (dados guardados em `fagulha_whatsapp_media`) ou sobe de novo o arquivo baixado; sem
+  nenhum dos dois responde `not_found`.
+- Reações do Telegram: quem reagiu vem da lista recente; o que o Telegram só conta vira entradas sem
+  `senderId` (no máximo 50 por emoji). Reações com emoji personalizado (premium) não aparecem.
+- `chat.members` só em grupo (`invalid_request` em conversa direta); no Telegram lista até 200 participantes
+  recentes de supergrupos.
+- Figurinhas (`stickers.list`, `stickers.download`, `stickers.send`, evento `<p>.stickers`): cada id aparece
+  uma vez, no primeiro grupo em que estiver. WhatsApp: favoritas pela sincronização de estado do app (os
+  eventos de sincronização completa ficam ligados e, uma vez por conta, todas as coleções são buscadas
+  de novo), recentes do histórico local; a lista funciona offline e o envio reaproveita a mídia no
+  servidor. Telegram: favoritas, recentes e pacotes instalados lidos do servidor (cache até o servidor
+  avisar mudança); a lista exige conexão. Arquivos baixados ficam em `stickers/`.
+- `Chat.muted`, `mutedUntil` e `archived` vêm da conta: WhatsApp pelas ações de app state `mute` e
+  `archive`; Telegram por `notify_settings.mute_until` dos diálogos (silenciado "para sempre" vem sem
+  `mutedUntil`), `updateNotifySettings`, a pasta de arquivadas e `updateFolderPeers`. Ficam em
+  `fagulha_chat_settings`, mesmo antes de a conversa existir no histórico.
 - Ids de conversa: WhatsApp usa o JID (`5511...@s.whatsapp.net`, `...@g.us`); Telegram usa
   `user:<id>`, `chat:<id>` ou `channel:<id>`.
 

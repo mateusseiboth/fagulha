@@ -10,6 +10,7 @@ import (
 	"log"
 	"math"
 	"slices"
+	"time"
 
 	"github.com/mateusseiboth/fagulha/sidecar/internal/database"
 	"github.com/mateusseiboth/fagulha/sidecar/internal/domain"
@@ -49,13 +50,15 @@ func (s *HistoryStore) Migrate(ctx context.Context) error {
 }
 
 // SaveMessage inserts or updates a message. A new delivery of the same message never erases what was
-// learned later: the downloaded file and the preview stay.
+// learned later: the downloaded file, the preview, a further status, the reactions and the edited,
+// forwarded and deleted marks stay. A message deleted for everyone is never filled again.
 func (s *HistoryStore) SaveMessage(ctx context.Context, m domain.Message) error {
-	const query = `
+	query := `
 INSERT INTO fagulha_messages (chat_id, id, sender_id, sender_name, from_me, timestamp, text,
 	reply_to_id, reply_to_text, media_kind, media_mime, media_file_name, media_size, media_duration,
-	media_width, media_height, media_thumbnail, media_path, media_caption)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	media_width, media_height, media_thumbnail, media_path, media_caption,
+	status, reactions, edited, deleted, forwarded)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (chat_id, id) DO UPDATE SET
 	sender_id = excluded.sender_id, sender_name = excluded.sender_name, from_me = excluded.from_me,
 	timestamp = excluded.timestamp, text = excluded.text, reply_to_id = excluded.reply_to_id,
@@ -65,11 +68,97 @@ ON CONFLICT (chat_id, id) DO UPDATE SET
 	media_width = excluded.media_width, media_height = excluded.media_height,
 	media_thumbnail = COALESCE(excluded.media_thumbnail, fagulha_messages.media_thumbnail),
 	media_path = COALESCE(excluded.media_path, fagulha_messages.media_path),
-	media_caption = excluded.media_caption`
+	media_caption = excluded.media_caption,
+	status = CASE WHEN ` + fmt.Sprintf(statusRank, "excluded.status") + ` >= ` + fmt.Sprintf(statusRank, "fagulha_messages.status") + `
+		THEN excluded.status ELSE fagulha_messages.status END,
+	reactions = COALESCE(excluded.reactions, fagulha_messages.reactions),
+	edited = MAX(excluded.edited, fagulha_messages.edited),
+	deleted = MAX(excluded.deleted, fagulha_messages.deleted),
+	forwarded = MAX(excluded.forwarded, fagulha_messages.forwarded)
+WHERE fagulha_messages.deleted = 0`
 	if _, err := s.db.ExecContext(ctx, query, buildMessageArgs(m)...); err != nil {
 		return storeError("salvar mensagem", err)
 	}
 	return nil
+}
+
+// ReplaceMessage writes every field of a message already in the history as given, without the merge
+// rules of SaveMessage: it is how a status, a reaction, an edit or a deletion is applied.
+func (s *HistoryStore) ReplaceMessage(ctx context.Context, m domain.Message) error {
+	const query = `
+UPDATE fagulha_messages SET sender_id = ?3, sender_name = ?4, from_me = ?5, timestamp = ?6, text = ?7,
+	reply_to_id = ?8, reply_to_text = ?9, media_kind = ?10, media_mime = ?11, media_file_name = ?12,
+	media_size = ?13, media_duration = ?14, media_width = ?15, media_height = ?16,
+	media_thumbnail = ?17, media_path = ?18, media_caption = ?19,
+	status = ?20, reactions = ?21, edited = ?22, deleted = ?23, forwarded = ?24
+WHERE chat_id = ?1 AND id = ?2`
+	result, err := s.db.ExecContext(ctx, query, buildMessageArgs(m)...)
+	if err != nil {
+		return storeError("atualizar mensagem", err)
+	}
+	return requireAffected(result, "atualizar mensagem", fmt.Sprintf("mensagem %s", m.ID))
+}
+
+// DeleteMessage removes a message from the local history only. When it was the last message of the
+// chat, the newest one left takes its place.
+func (s *HistoryStore) DeleteMessage(ctx context.Context, chatID, id string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return storeError("abrir transação para apagar mensagem", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	result, err := tx.ExecContext(ctx, `DELETE FROM fagulha_messages WHERE chat_id = ? AND id = ?`, chatID, id)
+	if err != nil {
+		return storeError("apagar mensagem", err)
+	}
+	if err := requireAffected(result, "apagar mensagem", fmt.Sprintf("mensagem %s", id)); err != nil {
+		return err
+	}
+	const relink = `UPDATE fagulha_chats SET last_message_id = COALESCE((SELECT m.id FROM fagulha_messages m
+	WHERE m.chat_id = ?1 ORDER BY m.timestamp DESC, m.seq DESC LIMIT 1), '')
+WHERE id = ?1 AND last_message_id = ?2`
+	if _, err := tx.ExecContext(ctx, relink, chatID, id); err != nil {
+		return storeError("trocar última mensagem do chat", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return storeError("confirmar exclusão de mensagem", err)
+	}
+	return nil
+}
+
+// ListOwnUnread returns my newest messages of a chat that the other side has not read yet.
+func (s *HistoryStore) ListOwnUnread(ctx context.Context, chatID string, limit int) ([]domain.Message, error) {
+	query := `SELECT ` + messageColumns + ` FROM fagulha_messages m
+WHERE m.chat_id = ? AND m.from_me = 1 AND m.deleted = 0 AND COALESCE(m.status, '') <> 'read'
+ORDER BY m.timestamp DESC, m.seq DESC LIMIT ?`
+	rows, err := s.db.QueryContext(ctx, query, chatID, limit)
+	if err != nil {
+		return nil, storeError("listar mensagens minhas não lidas", err)
+	}
+	defer func() { _ = rows.Close() }()
+	return scanMessages(rows)
+}
+
+// FindChatsOfMessage returns the chats holding a message with this id, for networks whose updates
+// name the message but not the chat.
+func (s *HistoryStore) FindChatsOfMessage(ctx context.Context, id string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT chat_id FROM fagulha_messages WHERE id = ? ORDER BY chat_id`, id)
+	if err != nil {
+		return nil, storeError("procurar conversa da mensagem", err)
+	}
+	defer func() { _ = rows.Close() }()
+	chats := []string{}
+	for rows.Next() {
+		var chatID string
+		if err := rows.Scan(&chatID); err != nil {
+			return nil, storeError("ler conversa da mensagem", err)
+		}
+		chats = append(chats, chatID)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, storeError("percorrer conversas da mensagem", err)
+	}
+	return chats, nil
 }
 
 // SetMediaPath records where the file of a message was downloaded.
@@ -267,8 +356,10 @@ func requireAffected(result sql.Result, action, target string) error {
 	return nil
 }
 
-const chatQuery = `SELECT c.id, c.title, c.kind, c.unread, ` + messageColumns + `
+const chatQuery = `SELECT c.id, c.title, c.kind, c.unread, COALESCE(s.muted_until, 0), COALESCE(s.archived, 0),
+	` + messageColumns + `
 FROM fagulha_chats c
+LEFT JOIN fagulha_chat_settings s ON s.chat_id = c.id
 LEFT JOIN fagulha_messages m ON m.chat_id = c.id AND m.id = c.last_message_id`
 
 func (s *HistoryStore) FindChat(ctx context.Context, id string) (domain.Chat, error) {
@@ -301,17 +392,67 @@ func scanChats(rows *sql.Rows) ([]domain.Chat, error) {
 	for rows.Next() {
 		var chat domain.Chat
 		var last messageRow
-		targets := append([]any{&chat.ID, &chat.Title, &chat.Kind, &chat.Unread}, last.targets()...)
+		var mutedUntil int64
+		targets := append([]any{&chat.ID, &chat.Title, &chat.Kind, &chat.Unread, &mutedUntil, &chat.Archived}, last.targets()...)
 		if err := rows.Scan(targets...); err != nil {
 			return nil, storeError("ler linha de chat", err)
 		}
 		chat.LastMessage = last.toOptionalMessage()
+		chat.Muted, chat.MutedUntil = resolveMute(mutedUntil, now())
 		chats = append(chats, chat)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, storeError("percorrer chats", err)
 	}
 	return chats, nil
+}
+
+// MutedForever is the stored muted_until of a chat muted with no end.
+const MutedForever = -1
+
+// now is the clock that decides whether a mute already ended.
+var now = func() int64 { return time.Now().UnixMilli() }
+
+// resolveMute: a mute in the past counts as not muted; forever has no end to show.
+func resolveMute(mutedUntil, current int64) (bool, int64) {
+	if mutedUntil == MutedForever {
+		return true, 0
+	}
+	if mutedUntil > current {
+		return true, mutedUntil
+	}
+	return false, 0
+}
+
+// SaveMute records until when a chat is muted (0 not muted, MutedForever) and reports a change.
+func (s *HistoryStore) SaveMute(ctx context.Context, chatID string, mutedUntil int64) (bool, error) {
+	return s.saveSetting(ctx, "muted_until", chatID, mutedUntil)
+}
+
+var archivedValues = map[bool]int64{false: 0, true: 1}
+
+// SaveArchived records whether a chat is archived and reports a change.
+func (s *HistoryStore) SaveArchived(ctx context.Context, chatID string, archived bool) (bool, error) {
+	return s.saveSetting(ctx, "archived", chatID, archivedValues[archived])
+}
+
+// saveSetting writes one column of fagulha_chat_settings when it differs from what is stored (a chat
+// without a row has the defaults, 0); column always comes from code.
+func (s *HistoryStore) saveSetting(ctx context.Context, column, chatID string, value int64) (bool, error) {
+	var current int64
+	read := `SELECT COALESCE((SELECT ` + column + ` FROM fagulha_chat_settings WHERE chat_id = ?), 0)`
+	if err := s.db.QueryRowContext(ctx, read, chatID).Scan(&current); err != nil {
+		return false, storeError("ler configuração do chat", err)
+	}
+	if current == value {
+		return false, nil
+	}
+	write := `INSERT INTO fagulha_chat_settings (chat_id, ` + column + `) VALUES (?1, ?2)
+ON CONFLICT (chat_id) DO UPDATE SET ` + column + ` = excluded.` + column
+	if _, err := s.db.ExecContext(ctx, write, chatID, value); err != nil {
+		return false, storeError("salvar configuração do chat", err)
+	}
+	return true, nil
 }
 
 // Clear wipes the local history, used when the account logs out.
@@ -321,7 +462,7 @@ func (s *HistoryStore) Clear(ctx context.Context) error {
 		return storeError("abrir transação de limpeza", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	for _, table := range []string{"fagulha_messages", "fagulha_chats"} {
+	for _, table := range []string{"fagulha_messages", "fagulha_chats", "fagulha_chat_settings"} {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM "+table); err != nil {
 			return storeError("limpar "+table, err)
 		}

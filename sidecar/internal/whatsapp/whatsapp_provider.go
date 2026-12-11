@@ -41,11 +41,25 @@ func newWhatsAppProvider(client Client, chats *chat.ChatService, emitter domain.
 		RequireConnected: p.requireConnected,
 		AccountName:      p.accountName,
 	})
+	interactions := chat.NewInteractionHandlers(chat.InteractionConfig{
+		Service:          chats,
+		Interactor:       client,
+		RequireConnected: p.requireConnected,
+		AccountName:      p.accountName,
+		AccountID:        p.accountID,
+	})
+	stickers := chat.NewStickerHandlers(chat.StickerConfig{
+		Service:          chats,
+		Source:           client,
+		RequireConnected: p.requireConnected,
+		RequireListable:  func() error { return nil },
+		AccountName:      p.accountName,
+	})
 	p.handlers = provider.HandlerMap{
 		"status":  p.handleStatus,
 		"connect": p.handleConnect,
 		"logout":  p.handleLogout,
-	}.Merge(chat.NewChatHandlers(chats)).Merge(messaging)
+	}.Merge(chat.NewChatHandlers(chats)).Merge(messaging).Merge(interactions).Merge(stickers)
 	client.SetListener(p)
 	return p
 }
@@ -106,6 +120,14 @@ func (p *WhatsAppProvider) accountName() string {
 		return ""
 	}
 	return account.Name
+}
+
+func (p *WhatsAppProvider) accountID() string {
+	account := p.client.Account()
+	if account == nil {
+		return ""
+	}
+	return account.ID
 }
 
 func (p *WhatsAppProvider) requireConnected() error {
@@ -176,4 +198,28 @@ func (p *WhatsAppProvider) OnHistoryChat(info history.ChatInfo, unread int, msgs
 	if err := p.chats.ImportChat(p.lifetime, info, unread, msgs); err != nil {
 		log.Printf("[ERROR] erro ao importar histórico do chat %s: %v", info.ID, err)
 	}
+}
+
+func (p *WhatsAppProvider) OnMessageChanged(chatID, messageID string, change chat.MessageChange) {
+	p.chats.ApplyRemoteChange(p.lifetime, chatID, messageID, change)
+}
+
+func (p *WhatsAppProvider) OnTyping(typing domain.Typing) {
+	p.chats.EmitTyping(typing)
+}
+
+func (p *WhatsAppProvider) OnPresence(presence domain.Presence) {
+	p.chats.EmitPresence(presence)
+}
+
+func (p *WhatsAppProvider) OnChatMuted(chatID string, mutedUntil int64) {
+	p.chats.SetMute(p.lifetime, chatID, mutedUntil)
+}
+
+func (p *WhatsAppProvider) OnChatArchived(chatID string, archived bool) {
+	p.chats.SetArchived(p.lifetime, chatID, archived)
+}
+
+func (p *WhatsAppProvider) OnStickersChanged() {
+	p.chats.EmitStickers()
 }

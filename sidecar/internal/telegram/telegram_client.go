@@ -27,6 +27,8 @@ var (
 // no account is ever touched.
 type Client interface {
 	chat.Messenger
+	chat.Interactor
+	chat.StickerSource
 	HasSession(ctx context.Context) (bool, error)
 	// Start opens the connection and returns once the API is usable. Calling it again is a no-op.
 	Start(ctx context.Context) error
@@ -47,13 +49,28 @@ type Client interface {
 type Listener interface {
 	OnMessage(chat history.ChatInfo, msg domain.Message)
 	OnStopped(err error)
+	// OnMessageChanged: an edit, reaction or deletion. An empty chatID means a private chat or basic
+	// group: their message ids are unique per account and Telegram does not say which chat it was.
+	OnMessageChanged(chatID, messageID string, change chat.MessageChange)
+	// OnOutboxRead: the other side read my messages up to maxID.
+	OnOutboxRead(chatID string, maxID int)
+	OnTyping(typing domain.Typing)
+	OnPresence(presence domain.Presence)
+	// OnChatMuted: mutedUntil is 0 when unmuted and history.MutedForever without end.
+	OnChatMuted(chatID string, mutedUntil int64)
+	OnChatArchived(chatID string, archived bool)
+	OnStickersChanged()
 }
 
-// Dialog is one entry of the server chat list.
+// Dialog is one entry of the server chat list. ReadOutboxMaxID is the last of my messages the other
+// side read; MutedUntil follows OnChatMuted.
 type Dialog struct {
-	Chat        history.ChatInfo
-	Unread      int
-	LastMessage *domain.Message
+	Chat            history.ChatInfo
+	Unread          int
+	LastMessage     *domain.Message
+	ReadOutboxMaxID int
+	MutedUntil      int64
+	Archived        bool
 }
 
 // Credentials are the app id and hash each user creates at my.telegram.org.

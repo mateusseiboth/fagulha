@@ -5,6 +5,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gotd/td/tg"
 
@@ -145,8 +146,116 @@ func translateMessage(msg *tg.Message, e tg.Entities, self *domain.Account) (dom
 		Text:       msg.Message,
 		ReplyTo:    extractReplyTo(msg),
 		Media:      media,
+		Status:     outgoingStatus[msg.Out],
+		Reactions:  extractReactions(msg, e, self),
+		Edited:     isEdited(msg),
+		Forwarded:  isForwardedMessage(msg),
 	}
 	return moveCaption(translated), true
+}
+
+// outgoingStatus: Telegram has no delivery receipt; my message is sent until the read outbox says read.
+var outgoingStatus = map[bool]domain.MessageStatus{true: domain.StatusSent, false: ""}
+
+// isEdited: a hidden edit (reactions, a link preview) is not an edit the user made.
+func isEdited(msg *tg.Message) bool {
+	_, edited := msg.GetEditDate()
+	return edited && !msg.EditHide
+}
+
+func isForwardedMessage(msg *tg.Message) bool {
+	_, forwarded := msg.GetFwdFrom()
+	return forwarded
+}
+
+func extractReactions(msg *tg.Message, e tg.Entities, self *domain.Account) []domain.Reaction {
+	reactions, found := msg.GetReactions()
+	if !found {
+		return nil
+	}
+	return translateReactions(reactions, e, self)
+}
+
+// maxUnnamedReactions bounds the reactions whose author Telegram does not list (large groups and
+// channels count thousands).
+const maxUnnamedReactions = 50
+
+var reactionEmojis = map[uint32]func(tg.ReactionClass) string{
+	tg.ReactionEmojiTypeID: func(r tg.ReactionClass) string { return r.(*tg.ReactionEmoji).Emoticon },
+	tg.ReactionPaidTypeID:  func(tg.ReactionClass) string { return "⭐" },
+}
+
+// emojiOf is empty for custom emoji reactions, which need a premium document to show.
+func emojiOf(reaction tg.ReactionClass) string {
+	if reaction == nil {
+		return ""
+	}
+	read, known := reactionEmojis[reaction.TypeID()]
+	if !known {
+		return ""
+	}
+	return read(reaction)
+}
+
+// translateReactions names who reacted from the recent list and completes each emoji up to its count
+// with unnamed entries (mine first, when I chose it and it was not listed).
+func translateReactions(reactions tg.MessageReactions, e tg.Entities, self *domain.Account) []domain.Reaction {
+	result := []domain.Reaction{}
+	listed := map[string]int{}
+	mineListed := false
+	for _, recent := range reactions.RecentReactions {
+		reaction, ok := translatePeerReaction(recent, e, self)
+		if !ok {
+			continue
+		}
+		listed[reaction.Emoji]++
+		mineListed = mineListed || reaction.FromMe
+		result = append(result, reaction)
+	}
+	for _, count := range reactions.Results {
+		result = append(result, buildUnlisted(count, listed, !mineListed, self)...)
+	}
+	if len(result) == 0 {
+		return nil
+	}
+	return result
+}
+
+func translatePeerReaction(recent tg.MessagePeerReaction, e tg.Entities, self *domain.Account) (domain.Reaction, bool) {
+	emoji := emojiOf(recent.Reaction)
+	if emoji == "" {
+		return domain.Reaction{}, false
+	}
+	key := peerKeyOf(recent.PeerID)
+	if recent.My || (self != nil && key == self.ID) {
+		return buildOwnReaction(emoji, self), true
+	}
+	return domain.Reaction{Emoji: emoji, SenderID: key, SenderName: chatInfoOf(key, e).Title}, true
+}
+
+func buildOwnReaction(emoji string, self *domain.Account) domain.Reaction {
+	reaction := domain.Reaction{Emoji: emoji, FromMe: true}
+	if self != nil {
+		reaction.SenderID, reaction.SenderName = self.ID, self.Name
+	}
+	return reaction
+}
+
+func buildUnlisted(count tg.ReactionCount, listed map[string]int, mineMissing bool, self *domain.Account) []domain.Reaction {
+	emoji := emojiOf(count.Reaction)
+	remaining := count.Count - listed[emoji]
+	if emoji == "" || remaining <= 0 {
+		return nil
+	}
+	result := []domain.Reaction{}
+	if _, chosen := count.GetChosenOrder(); chosen && mineMissing {
+		result = append(result, buildOwnReaction(emoji, self))
+		remaining--
+	}
+	for range min(remaining, maxUnnamedReactions) {
+		result = append(result, domain.Reaction{Emoji: emoji})
+	}
+	return result
 }
 
 // moveCaption: on Telegram the text of a media message is its caption, which belongs to the media.
@@ -335,6 +444,26 @@ func documentKindOf(attributes []tg.DocumentAttributeClass) domain.MediaKind {
 	return domain.MediaKindDocument
 }
 
+// archiveFolderID is the folder of archived chats on Telegram.
+const archiveFolderID = 1
+
+// foreverMuteAfter: Telegram mutes "forever" with a date decades ahead (usually 2^31-1).
+const foreverMuteAfter = 10 * 365 * 24 * time.Hour
+
+// buildMutedUntil reads notify_settings.mute_until (seconds): 0 when not muted or already past,
+// history.MutedForever for the far future, epoch ms otherwise.
+func buildMutedUntil(settings tg.PeerNotifySettings, now time.Time) int64 {
+	until, set := settings.GetMuteUntil()
+	at := time.Unix(int64(until), 0)
+	if !set || !at.After(now) {
+		return 0
+	}
+	if at.Sub(now) > foreverMuteAfter {
+		return history.MutedForever
+	}
+	return at.UnixMilli()
+}
+
 func translateDialogs(dialogs []tg.DialogClass, messages []tg.MessageClass, e tg.Entities, self *domain.Account) []Dialog {
 	lastMessages := indexMessages(messages, e, self)
 	result := make([]Dialog, 0, len(dialogs))
@@ -345,9 +474,12 @@ func translateDialogs(dialogs []tg.DialogClass, messages []tg.MessageClass, e tg
 		}
 		key := peerKeyOf(dialog.Peer)
 		result = append(result, Dialog{
-			Chat:        chatInfoOf(key, e),
-			Unread:      dialog.UnreadCount,
-			LastMessage: lastMessages[key+"/"+strconv.Itoa(dialog.TopMessage)],
+			Chat:            chatInfoOf(key, e),
+			Unread:          dialog.UnreadCount,
+			LastMessage:     lastMessages[key+"/"+strconv.Itoa(dialog.TopMessage)],
+			ReadOutboxMaxID: dialog.ReadOutboxMaxID,
+			MutedUntil:      buildMutedUntil(dialog.NotifySettings, time.Now()),
+			Archived:        dialog.FolderID == archiveFolderID,
 		})
 	}
 	return result

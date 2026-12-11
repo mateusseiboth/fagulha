@@ -102,10 +102,15 @@ func buildChatInfo(chatID string, sent SentMessage) history.ChatInfo {
 }
 
 func (h *messagingHandler) findReply(ctx context.Context, chatID, replyToID string) (*domain.Message, error) {
+	return findReply(ctx, h.Service, chatID, replyToID)
+}
+
+// findReply reads the message being answered; nil when not replying.
+func findReply(ctx context.Context, service *ChatService, chatID, replyToID string) (*domain.Message, error) {
 	if replyToID == "" {
 		return nil, nil
 	}
-	original, err := h.Service.FindMessage(ctx, chatID, replyToID)
+	original, err := service.FindMessage(ctx, chatID, replyToID)
 	if err != nil {
 		return nil, err
 	}
@@ -122,6 +127,7 @@ func (h *messagingHandler) buildSentMessage(params sendParams, sent SentMessage,
 		Timestamp:  sent.Timestamp,
 		Text:       params.Text,
 		ReplyTo:    buildReplyTo(replyTo),
+		Status:     domain.StatusSent,
 	}
 }
 
