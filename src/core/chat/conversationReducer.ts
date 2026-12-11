@@ -13,6 +13,11 @@ export interface Conversation {
   unread: number;
   lastTimestamp: number;
   lastMessage?: ChatMessage;
+  /**
+   * Tudo até aqui está lido: abri a conversa ou respondi (por aqui, pelo Dino ou pelo celular).
+   * Recebida mais antiga (offline entregue depois do histórico) não volta a contar.
+   */
+  readUpTo?: number;
 }
 
 export interface ConversationState {
@@ -43,21 +48,42 @@ const mergeMessage = (list: ChatMessage[], incoming: ChatMessage) => {
 const countsAsUnread = (message: ChatMessage, options: InsertOptions) =>
   !options.fromHistory && message.direction === "in" && message.conversationId !== options.activeId;
 
+const emptyConversation = (message: ChatMessage): Conversation => ({
+  id: message.conversationId,
+  kind: kindOf(message),
+  unread: 0,
+  lastTimestamp: 0,
+});
+
+/** Mensagem minha: se é a mais nova, eu li tudo antes dela (respondi). */
+const UNREAD_BY_DIRECTION: Record<
+  ChatMessage["direction"],
+  (
+    base: Conversation,
+    message: ChatMessage,
+    counts: boolean,
+    isNewest: boolean,
+  ) => Partial<Conversation>
+> = {
+  out: (base, message, _counts, isNewest) => ({
+    unread: isNewest ? 0 : base.unread,
+    readUpTo: Math.max(base.readUpTo ?? 0, message.timestamp),
+  }),
+  in: (base, message, counts) => ({
+    unread: base.unread + (counts && message.timestamp > (base.readUpTo ?? 0) ? 1 : 0),
+  }),
+};
+
 const updateConversation = (
   current: Conversation | undefined,
   message: ChatMessage,
-  unreadDelta: number,
+  counts: boolean,
 ): Conversation => {
-  const base: Conversation = current ?? {
-    id: message.conversationId,
-    kind: kindOf(message),
-    unread: 0,
-    lastTimestamp: 0,
-  };
+  const base = current ?? emptyConversation(message);
   const isNewest = message.timestamp >= base.lastTimestamp;
   return {
     ...base,
-    unread: base.unread + unreadDelta,
+    ...UNREAD_BY_DIRECTION[message.direction](base, message, counts, isNewest),
     ...(isNewest ? { lastTimestamp: message.timestamp, lastMessage: message } : {}),
   };
 };
@@ -69,11 +95,11 @@ const insertOne = (
 ): ConversationState => {
   const id = message.conversationId;
   const { list, added } = mergeMessage(state.messages[id] ?? [], message);
-  const unreadDelta = added && countsAsUnread(message, options) ? 1 : 0;
+  const counts = added && countsAsUnread(message, options);
   return {
     conversations: {
       ...state.conversations,
-      [id]: updateConversation(state.conversations[id], message, unreadDelta),
+      [id]: updateConversation(state.conversations[id], message, counts),
     },
     messages: { ...state.messages, [id]: list.toSorted((a, b) => a.timestamp - b.timestamp) },
   };
@@ -90,7 +116,14 @@ export const markConversationRead = (state: ConversationState, id: string): Conv
   if (!conversation) return state;
   return {
     ...state,
-    conversations: { ...state.conversations, [id]: { ...conversation, unread: 0 } },
+    conversations: {
+      ...state.conversations,
+      [id]: {
+        ...conversation,
+        unread: 0,
+        readUpTo: Math.max(conversation.readUpTo ?? 0, conversation.lastTimestamp),
+      },
+    },
   };
 };
 

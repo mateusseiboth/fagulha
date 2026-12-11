@@ -119,3 +119,37 @@ describe("trimConversation", () => {
     expect(s.conversations["ana@q"]?.lastMessage?.id).toBe("m9");
   });
 });
+
+describe("lida em outro lugar (Dino, celular)", () => {
+  const fora = { activeId: undefined };
+  const recebida = (id: string, timestamp: number) => msg({ id, direction: "in", timestamp });
+  const minha = (id: string, timestamp: number) =>
+    msg({ id, direction: "out", from: "eu@q/dino", timestamp });
+
+  test("mensagem minha mais nova zera: se eu respondi, li", () => {
+    const comNaoLidas = insertMessages(vazio, [recebida("a", 10), recebida("b", 20)], fora);
+    const respondida = insertMessages(comNaoLidas, [minha("c", 30)], {
+      ...fora,
+      fromHistory: true,
+    });
+    expect(respondida.conversations["ana@q"]?.unread).toBe(0);
+  });
+
+  test("recebida mais antiga que a minha resposta não conta (offline entregue depois)", () => {
+    const comResposta = insertMessages(vazio, [minha("c", 30)], { ...fora, fromHistory: true });
+    const offline = insertMessages(comResposta, [recebida("a", 10), recebida("b", 20)], fora);
+    expect(offline.conversations["ana@q"]?.unread).toBe(0);
+  });
+
+  test("recebida depois da minha resposta conta", () => {
+    const comResposta = insertMessages(vazio, [minha("c", 30)], fora);
+    const nova = insertMessages(comResposta, [recebida("d", 40)], fora);
+    expect(nova.conversations["ana@q"]?.unread).toBe(1);
+  });
+
+  test("abrir a conversa vale até a última: reentrega mais antiga não volta a contar", () => {
+    const lida = markConversationRead(insertMessages(vazio, [recebida("a", 10)], fora), "ana@q");
+    const reentregue = insertMessages(lida, [recebida("z", 5)], fora);
+    expect(reentregue.conversations["ana@q"]?.unread).toBe(0);
+  });
+});
