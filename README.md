@@ -74,6 +74,8 @@ docs/            protocolo do sidecar e logo de referência
 
 ## WhatsApp e Telegram
 
+Os botões ficam escondidos na barra lateral: **Ctrl+B** mostra e esconde.
+
 Ficam num processo Go à parte (`sidecar/`), empacotado junto com o app, com dados e contatos
 **100% separados** do XMPP e guardados só neste computador (`<dados do app>/sidecar`). O contrato
 está em [docs/sidecar-protocol.md](docs/sidecar-protocol.md).

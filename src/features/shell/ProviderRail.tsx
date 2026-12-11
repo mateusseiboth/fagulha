@@ -7,11 +7,18 @@ import { useProviderStore } from "@stores/useProviderStore";
 import { useSettingsStore } from "@stores/useSettingsStore";
 import { useUiStore, type Provider } from "@stores/useUiStore";
 import { PresenceMenu } from "@features/presence/PresenceMenu";
+import { useExternalShortcut } from "@features/shell/useExternalShortcut";
 
-const PROVIDERS: Array<{ id: Provider; label: string; icon: typeof MessageCircle }> = [
-  { id: "xmpp", label: "Fagulha", icon: MessageCircle },
-  { id: "whatsapp", label: "WhatsApp", icon: Smartphone },
-  { id: "telegram", label: "Telegram", icon: Send },
+/** `external`: WhatsApp e Telegram, escondidos até Ctrl+B. */
+const PROVIDERS: Array<{
+  id: Provider;
+  label: string;
+  icon: typeof MessageCircle;
+  external: boolean;
+}> = [
+  { id: "xmpp", label: "Fagulha", icon: MessageCircle, external: false },
+  { id: "whatsapp", label: "WhatsApp", icon: Smartphone, external: true },
+  { id: "telegram", label: "Telegram", icon: Send, external: true },
 ];
 
 const UnreadBadge = ({ provider }: { provider: Provider }) => {
@@ -34,11 +41,14 @@ export const ProviderRail = () => {
   const setProvider = useUiStore((s) => s.setProvider);
   const openMassMessage = useUiStore((s) => s.openMassMessage);
   const openSettings = useSettingsStore((s) => s.openSettings);
+  const externalVisible = useUiStore((s) => s.externalVisible);
+  useExternalShortcut();
+  const visible = PROVIDERS.filter((p) => externalVisible || !p.external);
 
   return (
     <nav className="flex w-[68px] shrink-0 flex-col items-center gap-2 border-r border-ink-800 bg-ink-950 py-4">
       <Logo className="mb-3 size-10" />
-      {PROVIDERS.map(({ id, label, icon: Icon }) => (
+      {visible.map(({ id, label, icon: Icon }) => (
         <button
           key={id}
           title={label}

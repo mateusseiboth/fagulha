@@ -6,6 +6,8 @@ export type SidebarTab = "conversations" | "contacts" | "rooms";
 
 interface UiStore {
   provider: Provider;
+  /** Botões de WhatsApp e Telegram na barra: começam escondidos, Ctrl+B alterna. */
+  externalVisible: boolean;
   sidebarTab: SidebarTab;
   search: string;
   massMessageOpen: boolean;
@@ -14,6 +16,7 @@ interface UiStore {
   /** Mensagem que a busca quer mostrar: a lista rola até ela e destaca. */
   focusMessageId?: string;
   setProvider(provider: Provider): void;
+  toggleExternal(): void;
   setSidebarTab(tab: SidebarTab): void;
   setSearch(search: string): void;
   openMassMessage(): void;
@@ -25,12 +28,20 @@ interface UiStore {
 
 export const useUiStore = create<UiStore>()((set) => ({
   provider: "xmpp",
+  externalVisible: false,
   sidebarTab: "conversations",
   search: "",
   massMessageOpen: false,
   galleryOpen: false,
   searchOpen: false,
-  setProvider: (provider) => set({ provider }),
+  // Ir para WhatsApp/Telegram (clique na notificação) mostra os botões, senão a aba some da barra.
+  setProvider: (provider) =>
+    set((s) => ({ provider, externalVisible: s.externalVisible || provider !== "xmpp" })),
+  // Esconder estando no WhatsApp/Telegram volta para o chat da empresa.
+  toggleExternal: () =>
+    set((s) =>
+      s.externalVisible ? { externalVisible: false, provider: "xmpp" } : { externalVisible: true },
+    ),
   setSidebarTab: (sidebarTab) => set({ sidebarTab }),
   setSearch: (search) => set({ search }),
   openMassMessage: () => set({ massMessageOpen: true }),
