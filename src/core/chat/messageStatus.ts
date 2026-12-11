@@ -57,13 +57,20 @@ export const applyMarker = (
   ),
 });
 
+type StatusMessage = { id: string; serverId?: string; direction?: "in" | "out" };
+
+/** Resposta do contato depois da minha mensagem: ele viu a conversa, mesmo sem marcador. */
+const answeredAfter = (messages: ReadonlyArray<StatusMessage>, index: number) =>
+  index >= 0 && messages.slice(index + 1).some((m) => m.direction === "in");
+
 export const statusOf = (
-  messages: ReadonlyArray<{ id: string; serverId?: string }>,
+  messages: ReadonlyArray<StatusMessage>,
   markers: ConversationMarkers | undefined,
   id: string,
 ): MessageStatus => {
+  const index = indexOf(messages, id);
+  if (answeredAfter(messages, index)) return "displayed";
   if (!markers) return "sent";
-  if (indexOf(messages, markers.displayed) >= indexOf(messages, id) && indexOf(messages, id) >= 0)
-    return "displayed";
+  if (index >= 0 && indexOf(messages, markers.displayed) >= index) return "displayed";
   return markers.received[id] ? "received" : "sent";
 };

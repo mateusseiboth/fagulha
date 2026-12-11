@@ -154,6 +154,7 @@ export const useChatStore = create<ChatStore>()(
         locks: s.locks,
         lastKnownClients: s.lastKnownClients,
         conversations: compactForStorage(s.conversations),
+        markers: s.markers,
       }),
     },
   ),

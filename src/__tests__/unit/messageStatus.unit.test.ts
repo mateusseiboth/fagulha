@@ -34,3 +34,15 @@ describe("statusOf", () => {
     expect(statusOf(minhas, s2["ana@q"], "b")).toBe("displayed");
   });
 });
+
+describe("leitura implícita", () => {
+  test("se o contato respondeu depois, a minha mensagem foi vista (o histórico do servidor não guarda o 'lido')", () => {
+    const conversa = [
+      { id: "a", direction: "out" as const },
+      { id: "b", direction: "in" as const },
+      { id: "c", direction: "out" as const },
+    ];
+    expect(statusOf(conversa, undefined, "a")).toBe("displayed");
+    expect(statusOf(conversa, undefined, "c")).toBe("sent");
+  });
+});
