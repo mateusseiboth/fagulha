@@ -74,9 +74,10 @@ const buildMenu = (t: Transfer): MenuItem[] => {
 const Progress = ({ t }: { t: Transfer }) =>
   t.status === "transferring" ? (
     <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-black/25">
+      {/* scaleX e sem transição: animar largura a cada atualização deixava a barra presa no começo. */}
       <div
-        className="h-full rounded-full bg-ember-400 transition-[width]"
-        style={{ width: `${(t.progress / Math.max(t.size, 1)) * 100}%` }}
+        className="h-full w-full origin-left rounded-full bg-ember-400"
+        style={{ transform: `scaleX(${Math.min(t.progress / Math.max(t.size, 1), 1)})` }}
       />
     </div>
   ) : null;

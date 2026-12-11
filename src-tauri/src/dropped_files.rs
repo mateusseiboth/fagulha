@@ -6,7 +6,10 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use tauri::ipc::Response;
-use tauri::State;
+use tauri::{AppHandle, State};
+use tauri_plugin_dialog::DialogExt;
+
+use crate::file_access::{remember_sent, SentFiles};
 
 #[derive(Default)]
 pub struct DroppedFiles(Mutex<HashSet<PathBuf>>);
@@ -25,12 +28,34 @@ impl DroppedFiles {
     }
 }
 
+/// Lê o arquivo solto ou escolhido para ENVIAR. O original entra na lista de enviados: não se
+/// copia nada, o caminho dele é que fica registrado.
 #[tauri::command]
-pub fn read_dropped_file(path: String, dropped: State<'_, DroppedFiles>) -> Result<Response, String> {
+pub fn read_dropped_file(
+    app: AppHandle,
+    path: String,
+    dropped: State<'_, DroppedFiles>,
+    sent: State<'_, SentFiles>,
+) -> Result<Response, String> {
     if !dropped.take(&path) {
         return Err("Arquivo não permitido.".into());
     }
-    std::fs::read(&path).map(Response::new).map_err(|e| format!("erro ao ler o arquivo: {e}"))
+    let bytes = std::fs::read(&path).map_err(|e| format!("erro ao ler o arquivo: {e}"))?;
+    remember_sent(&app, &sent, &PathBuf::from(&path));
+    Ok(Response::new(bytes))
+}
+
+/// Seletor de arquivos do sistema (o do HTML não revela o caminho). Os escolhidos podem ser lidos.
+#[tauri::command]
+pub async fn pick_files(app: AppHandle, dropped: State<'_, DroppedFiles>) -> Result<Vec<String>, String> {
+    let dialog = app.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || dialog.dialog().file().blocking_pick_files())
+        .await
+        .map_err(|e| format!("erro ao abrir o seletor: {e}"))?
+        .unwrap_or_default();
+    let paths: Vec<PathBuf> = picked.into_iter().filter_map(|f| f.into_path().ok()).collect();
+    dropped.allow(&paths);
+    Ok(paths.iter().map(|p| p.to_string_lossy().into_owned()).collect())
 }
 
 #[cfg(test)]

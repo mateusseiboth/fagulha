@@ -9,6 +9,7 @@ import {
   formatBytes,
   orderResourcesForFiles,
   shouldAutoAccept,
+  whereToKeepSent,
 } from "@core/transfer/transferPolicy";
 
 describe("shouldAutoAccept", () => {
@@ -48,5 +49,14 @@ describe("textos", () => {
     expect(formatBytes(900)).toBe("900 B");
     expect(formatBytes(1536)).toBe("1,5 KB");
     expect(formatBytes(5 * 1024 * 1024)).toBe("5 MB");
+  });
+});
+
+describe("whereToKeepSent", () => {
+  test("arrastado ou escolhido no seletor: só o caminho original, sem cópia", () => {
+    expect(whereToKeepSent({ path: "/home/m/setup.exe" })).toBe("original");
+  });
+  test("colado da área de transferência: não existe arquivo, então cria", () => {
+    expect(whereToKeepSent({})).toBe("copy");
   });
 });

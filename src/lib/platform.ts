@@ -9,7 +9,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow, UserAttentionType } from "@tauri-apps/api/window";
 import { fileNameOf, mimeByName } from "@core/transfer/mimeByName";
 import { save } from "@tauri-apps/plugin-dialog";
-import { openPath, openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   isPermissionGranted,
   requestPermission,
@@ -22,7 +22,13 @@ const QUIT_EVENT = "fagulha://quit";
  * Bytes do arquivo solto. O Rust só libera o caminho quando recebe o evento de soltar; se a página
  * pedir antes dele, tenta de novo um instante depois.
  */
-const readDroppedFile = async (path: string): Promise<File | undefined> => {
+/** Arquivo que existe no disco: o caminho vai junto para o envio registrar o original sem copiar. */
+export interface PickedFile {
+  file: File;
+  path?: string;
+}
+
+const readDroppedFile = async (path: string): Promise<PickedFile | undefined> => {
   const read = () => invoke<ArrayBuffer>("read_dropped_file", { path });
   const retry = async () => {
     await new Promise((resolve) => setTimeout(resolve, 150));
@@ -31,7 +37,7 @@ const readDroppedFile = async (path: string): Promise<File | undefined> => {
   const bytes = await read().catch(retry);
   if (!bytes) return undefined;
   const name = fileNameOf(path);
-  return new File([bytes], name, { type: mimeByName(name) });
+  return { file: new File([bytes], name, { type: mimeByName(name) }), path };
 };
 
 export interface Platform {
@@ -63,7 +69,12 @@ export interface Platform {
    * Arquivo arrastado do sistema para a janela. No app instalado o HTML NÃO recebe o arquivo
    * (o WebKitGTK não entrega): vem pelo evento nativo, só com o caminho. Devolve o "desligar".
    */
-  onFileDrop(handlers: { onHover(active: boolean): void; onDrop(files: File[]): void }): () => void;
+  onFileDrop(handlers: {
+    onHover(active: boolean): void;
+    onDrop(files: PickedFile[]): void;
+  }): () => void;
+  /** Seletor de arquivos do sistema, com o caminho de cada um. `undefined` no navegador (usa o input). */
+  pickFiles(): Promise<PickedFile[]> | undefined;
   /** Pergunta onde salvar e grava uma cópia. `false` se o usuário cancelou. */
   saveAs(path: string, name: string): Promise<boolean>;
 }
@@ -101,8 +112,12 @@ const createTauriPlatform = (): Platform => ({
       },
     }),
   fileUrl: (path) => convertFileSrc(path),
-  openPath: (path) => openPath(path),
-  revealPath: (path) => revealItemInDir(path),
+  openPath: (path) => invoke("open_file", { path }),
+  revealPath: (path) => invoke("reveal_file", { path }),
+  pickFiles: async () => {
+    const paths = await invoke<string[]>("pick_files");
+    return (await Promise.all(paths.map(readDroppedFile))).filter((f): f is PickedFile => !!f);
+  },
   openWith: (path) => invoke("open_with", { path }),
   onFileDrop: (handlers) => {
     const stop = getCurrentWebview().onDragDropEvent(({ payload }) => {
@@ -114,7 +129,7 @@ const createTauriPlatform = (): Platform => ({
           handlers.onHover(false);
           const paths = "paths" in payload ? payload.paths : [];
           void Promise.all(paths.map(readDroppedFile)).then((files) =>
-            handlers.onDrop(files.filter((f): f is File => !!f)),
+            handlers.onDrop(files.filter((f): f is PickedFile => !!f)),
           );
         },
       };
@@ -126,7 +141,7 @@ const createTauriPlatform = (): Platform => ({
   saveAs: async (path, name) => {
     const to = await save({ defaultPath: name });
     if (!to) return false;
-    await invoke("copy_download", { from: path, to });
+    await invoke("copy_file", { from: path, to });
     return true;
   },
 });
@@ -165,6 +180,7 @@ const createBrowserPlatform = (): Platform => {
     openPath: async () => {},
     revealPath: async () => {},
     openWith: async () => {},
+    pickFiles: () => undefined,
     // No navegador o arrastar chega pelo HTML (tratado na própria tela).
     onFileDrop: () => () => {},
     openUrl: async (url) => void window.open(url, "_blank", "noopener"),

@@ -15,22 +15,6 @@
     "dialog:allow-save",
     "opener:allow-open-url",
     {
-      "identifier": "opener:allow-open-path",
-      "allow": [
-        {
-          "path": "$DOWNLOAD/Fagulha/**"
-        }
-      ]
-    },
-    {
-      "identifier": "opener:allow-reveal-item-in-dir",
-      "allow": [
-        {
-          "path": "$DOWNLOAD/Fagulha/**"
-        }
-      ]
-    },
-    {
       "identifier": "shell:allow-spawn",
       "allow": [
         {

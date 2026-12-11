@@ -3,7 +3,8 @@
  * tratar o que chega. A store guarda o estado; a sessão faz o protocolo.
  */
 import type { FileContent } from "@core/chat/chatContent";
-import { shouldAutoAccept } from "@core/transfer/transferPolicy";
+import { createProgressThrottle } from "@core/transfer/progressThrottle";
+import { shouldAutoAccept, whereToKeepSent } from "@core/transfer/transferPolicy";
 import { bareJid } from "@core/xmpp/jid";
 import type { ChatMessage } from "@core/xmpp/stanzas/message";
 import type { FileOffer } from "@core/xmpp/stanzas/fileTransfer";
@@ -32,30 +33,36 @@ const fileMessage = (
   encrypted: false,
 });
 
-/** Cópia do que eu mandei em Downloads/Fagulha/Enviados: a galeria e o visualizador abrem dela depois. */
-const keepSentCopy = async (
+/** Onde fica o que eu enviei: o próprio original, ou um arquivo novo quando foi colado. */
+const SENT_LOCATION: Record<
+  ReturnType<typeof whereToKeepSent>,
+  (item: { name: string; bytes: Uint8Array<ArrayBuffer>; path?: string }) => Promise<string>
+> = {
+  original: async (item) => item.path ?? "",
+  copy: (item) => platform.saveDownload(item.name, item.bytes, { sent: true }),
+};
+
+const recordSent = async (
   id: string,
   conversationId: string,
-  name: string,
-  mime: string,
-  bytes: Uint8Array<ArrayBuffer>,
+  item: { name: string; mime: string; bytes: Uint8Array<ArrayBuffer>; path?: string },
 ) => {
-  const path = await platform.saveDownload(name, bytes, { sent: true });
+  const path = await SENT_LOCATION[whereToKeepSent(item)](item);
   transfers().update(id, { path });
   await saveFileRecord({
     id,
     conversationId,
     direction: "out",
     from: useAccountStore.getState().me ?? "",
-    name,
-    size: bytes.length,
-    mime,
+    name: item.name,
+    size: item.bytes.length,
+    mime: item.mime,
     path,
     timestamp: Date.now(),
   });
 };
 
-const sendOne = async (conversationId: string, file: File) => {
+const sendOne = async (conversationId: string, { file, path }: { file: File; path?: string }) => {
   const session = getSession();
   const localId = crypto.randomUUID();
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -85,17 +92,22 @@ const sendOne = async (conversationId: string, file: File) => {
       name,
       mime,
       bytes,
-      onProgress: (sent) => transfers().update(localId, { status: "transferring", progress: sent }),
+      onProgress: createProgressThrottle({
+        total: bytes.length,
+        publish: (sent) => transfers().update(localId, { status: "transferring", progress: sent }),
+      }),
     });
     transfers().update(localId, { status: "done", progress: bytes.length });
-    await keepSentCopy(localId, conversationId, name, mime, bytes);
+    await recordSent(localId, conversationId, { name, mime, bytes, ...(path ? { path } : {}) });
   } catch (error) {
     transfers().update(localId, { status: "failed", error: (error as Error).message });
   }
 };
 
-export const sendFiles = (conversationId: string, files: readonly File[]) =>
-  Promise.all(files.map((f) => sendOne(conversationId, f)));
+export const sendFiles = (
+  conversationId: string,
+  items: ReadonlyArray<{ file: File; path?: string }>,
+) => Promise.all(items.map((item) => sendOne(conversationId, item)));
 
 export const respondToOffer = (sid: string, accept: boolean) => {
   transfers().update(sid, { status: accept ? "transferring" : "declined" });
@@ -123,8 +135,19 @@ export const onFileOffer = (offer: FileOffer) => {
   respondToOffer(offer.sid, shouldAutoAccept({ size: offer.size }));
 };
 
-export const onFileProgress = (sid: string, received: number) =>
-  transfers().update(sid, { status: "transferring", progress: received });
+const incomingThrottles = new Map<string, (value: number) => void>();
+
+/** Um limitador por transferência recebida: o IBB avisa a cada bloco. */
+export const onFileProgress = (sid: string, received: number) => {
+  const throttle =
+    incomingThrottles.get(sid) ??
+    createProgressThrottle({
+      total: transfers().transfers[sid]?.size ?? received,
+      publish: (value) => transfers().update(sid, { status: "transferring", progress: value }),
+    });
+  incomingThrottles.set(sid, throttle);
+  throttle(received);
+};
 
 export const onFileReceived = async (sid: string, bytes: Uint8Array) => {
   const transfer = transfers().transfers[sid];

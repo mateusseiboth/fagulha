@@ -47,6 +47,7 @@ mod platform {
 }
 
 #[tauri::command]
-pub fn open_with(path: String) -> Result<(), String> {
-    platform::open_with(&path)
+pub fn open_with(app: tauri::AppHandle, sent: tauri::State<'_, crate::file_access::SentFiles>, path: String) -> Result<(), String> {
+    let path = crate::file_access::check_access(&app, &sent, &path)?;
+    platform::open_with(&path.to_string_lossy())
 }

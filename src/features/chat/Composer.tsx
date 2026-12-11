@@ -16,6 +16,7 @@ import { chooseStickerTransport, maxInlineStickerBytes } from "@core/stickers/st
 import { formatBytes } from "@core/transfer/transferPolicy";
 import { IconButton } from "@components/ui/Button";
 import { cn } from "@lib/cn";
+import { platform } from "@lib/platform";
 import { useChatStore } from "@stores/useChatStore";
 import { useAttachments, useComposerStore } from "@stores/useComposerStore";
 import { ExpressionPicker } from "@features/emoji/ExpressionPicker";
@@ -154,10 +155,7 @@ export const Composer = ({
       setNotice("Arquivo em sala ainda não é suportado. Mande direto para a pessoa.");
       return;
     }
-    void sendFiles(
-      conversationId,
-      attachments.map((a) => a.file),
-    );
+    void sendFiles(conversationId, attachments);
     clearAttachments(conversationId);
   };
 
@@ -208,7 +206,21 @@ export const Composer = ({
     const files = [...event.clipboardData.files];
     if (files.length === 0) return;
     event.preventDefault();
-    addAttachments(conversationId, files);
+    // Colado não tem arquivo no disco: sem caminho, o envio cria o arquivo em Enviados.
+    addAttachments(
+      conversationId,
+      files.map((file) => ({ file })),
+    );
+  };
+
+  // App instalado: seletor do sistema, que devolve o caminho (o envio registra o original sem
+  // copiar). No navegador não existe caminho: cai no input do HTML.
+  const pickAttachments = async () => {
+    const picked = platform.pickFiles();
+    if (!picked) return fileRef.current?.click();
+    const files = await picked.catch(() => []);
+    if (files.length > 0) addAttachments(conversationId, files);
+    textareaRef.current?.focus();
   };
 
   const insertCodeBlock = () =>
@@ -253,7 +265,7 @@ export const Composer = ({
             </div>
           ) : null}
         </div>
-        <IconButton onClick={() => fileRef.current?.click()} title="Anexar arquivo">
+        <IconButton onClick={pickAttachments} title="Anexar arquivo">
           <Paperclip className="size-5" />
         </IconButton>
         <input
@@ -262,7 +274,10 @@ export const Composer = ({
           multiple
           hidden
           onChange={(e) => {
-            addAttachments(conversationId, [...(e.target.files ?? [])]);
+            addAttachments(
+              conversationId,
+              [...(e.target.files ?? [])].map((file) => ({ file })),
+            );
             e.target.value = "";
             textareaRef.current?.focus();
           }}

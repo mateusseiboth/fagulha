@@ -63,12 +63,6 @@ pub fn save_download(app: AppHandle, request: Request<'_>) -> Result<String, Str
     Ok(path.to_string_lossy().into_owned())
 }
 
-/// "Salvar como": copia o arquivo já recebido para onde o usuário escolheu no diálogo.
-#[tauri::command]
-pub fn copy_download(from: String, to: String) -> Result<(), String> {
-    fs::copy(&from, &to).map(|_| ()).map_err(|e| format!("erro ao salvar uma cópia: {e}"))
-}
-
 #[cfg(test)]
 mod tests {
     use super::sanitize;

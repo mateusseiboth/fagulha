@@ -65,7 +65,11 @@ const useFileDrop = (conversationId: string | undefined) => {
       event.preventDefault();
       depth.current = 0;
       setDragging(false);
-      if (conversationId) addAttachments(conversationId, [...event.dataTransfer.files]);
+      if (conversationId)
+        addAttachments(
+          conversationId,
+          [...event.dataTransfer.files].map((file) => ({ file })),
+        );
     },
   };
   return { dragging, handlers };

@@ -31,3 +31,11 @@ export const formatBytes = (bytes: number) => {
   );
   return `${numberFormat.format(bytes / 1024 ** exponent)} ${UNITS[exponent]}`;
 };
+
+/**
+ * O que eu envio NÃO é copiado: arquivo que já existe no disco fica registrado pelo caminho
+ * original. Só o que foi colado da área de transferência (print, imagem copiada) não tem
+ * arquivo, e aí ele é criado em Downloads/Fagulha/Enviados.
+ */
+export const whereToKeepSent = ({ path }: { path?: string }): "original" | "copy" =>
+  path ? "original" : "copy";

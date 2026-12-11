@@ -4,19 +4,22 @@ import { create } from "zustand";
 export interface Attachment {
   id: string;
   file: File;
+  /** Caminho no disco (arrastado ou escolhido). Colado da área de transferência não tem. */
+  path?: string;
   previewUrl?: string;
 }
 
 interface ComposerStore {
   attachments: Record<string, Attachment[]>;
-  addAttachments(conversationId: string, files: File[]): void;
+  addAttachments(conversationId: string, files: ReadonlyArray<{ file: File; path?: string }>): void;
   removeAttachment(conversationId: string, id: string): void;
   clearAttachments(conversationId: string): void;
 }
 
-const toAttachment = (file: File): Attachment => ({
+const toAttachment = ({ file, path }: { file: File; path?: string }): Attachment => ({
   id: crypto.randomUUID(),
   file,
+  ...(path ? { path } : {}),
   ...(file.type.startsWith("image/") ? { previewUrl: URL.createObjectURL(file) } : {}),
 });
 

@@ -1,6 +1,7 @@
 mod credentials;
 mod downloads;
 mod dropped_files;
+mod file_access;
 mod open_with;
 mod idle;
 mod tray;
@@ -38,12 +39,17 @@ pub fn run() {
             credentials::delete_password,
             exit_app,
             downloads::save_download,
-            downloads::copy_download,
             dropped_files::read_dropped_file,
+            dropped_files::pick_files,
+            file_access::open_file,
+            file_access::reveal_file,
+            file_access::copy_file,
             open_with::open_with,
         ])
         .setup(|app| {
             tray::setup(app.handle())?;
+            let sent = file_access::setup(app.handle()).map_err(|e| Box::<dyn std::error::Error>::from(e))?;
+            app.manage(sent);
             Ok(())
         })
         .manage(dropped_files::DroppedFiles::default())
