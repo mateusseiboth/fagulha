@@ -15,6 +15,8 @@ export const NS = {
   SID: "urn:xmpp:sid:0",
   REPLY: "urn:xmpp:reply:0",
   FALLBACK: "urn:xmpp:fallback:0",
+  /** Nosso: quem escreveu a mensagem encaminhada. */
+  FORWARD_FROM: "urn:fagulha:forward:0",
   CHAT_STATES: "http://jabber.org/protocol/chatstates",
   CHAT_MARKERS: "urn:xmpp:chat-markers:0",
   RECEIPTS: "urn:xmpp:receipts",

@@ -19,6 +19,12 @@ export interface ReplyRef {
   quote?: string;
 }
 
+/** Quem escreveu a mensagem encaminhada. */
+export interface ForwardRef {
+  jid: string;
+  name: string;
+}
+
 export interface ChatMessage {
   id: string;
   /** Id que o servidor (MAM) ou a sala deu à mensagem. É por ele que se responde numa sala. */
@@ -32,6 +38,7 @@ export interface ChatMessage {
   content: ChatContent;
   encrypted: boolean;
   replyTo?: ReplyRef;
+  forwardedFrom?: ForwardRef;
   /** Quando o servidor arquivou (MAM). Diferente do horário quando a mensagem ficou offline. */
   archivedAt?: number;
   /** Cópia (XEP-0280) do que outro aparelho meu mandou ou recebeu. */
@@ -76,6 +83,7 @@ export interface OutgoingMessage {
   /** Sem corpo só no buzz para quem não decifra (o Spark mostraria o texto do evento). */
   body?: string;
   reply?: { to: string; id: string; fallbackLength: number };
+  forward?: ForwardRef & { fallbackLength: number };
   /** XEP-0224, o "buzz" do Spark. */
   attention?: boolean;
 }
@@ -92,7 +100,28 @@ const buildReplyElements = (reply?: OutgoingMessage["reply"]) => {
   ];
 };
 
-export const buildOutgoingMessage = ({ id, to, type, body, reply, attention }: OutgoingMessage) =>
+/** Etiqueta "Encaminhada de Fulano:" no corpo (fallback XEP-0428): o Spark mostra, o Fagulha esconde. */
+const buildForwardElements = (forward?: OutgoingMessage["forward"]) => {
+  if (!forward) return [];
+  return [
+    xml("forwarded-from", { xmlns: NS.FORWARD_FROM, jid: forward.jid, name: forward.name }),
+    xml(
+      "fallback",
+      { xmlns: NS.FALLBACK, for: NS.FORWARD_FROM },
+      xml("body", { start: 0, end: forward.fallbackLength }),
+    ),
+  ];
+};
+
+export const buildOutgoingMessage = ({
+  id,
+  to,
+  type,
+  body,
+  reply,
+  forward,
+  attention,
+}: OutgoingMessage) =>
   xml(
     "message",
     { id, to, type },
@@ -103,6 +132,7 @@ export const buildOutgoingMessage = ({ id, to, type, body, reply, attention }: O
     xml("request", { xmlns: NS.RECEIPTS }),
     xml("active", { xmlns: NS.CHAT_STATES }),
     ...buildReplyElements(reply),
+    ...buildForwardElements(forward),
   );
 
 /** XEP-0033: um stanza só, o servidor entrega para cada um. `bcc` para ninguém ver a lista. */
@@ -172,8 +202,13 @@ const readDelay = (...elements: Array<Element | undefined>) => {
   return stamp ? Date.parse(stamp) : undefined;
 };
 
+/** Trecho do corpo que só existe para quem não entende: citação da resposta ou etiqueta de encaminhada. */
+const HIDDEN_FALLBACKS = new Set<string>([NS.REPLY, NS.FORWARD_FROM]);
+
 const readFallbackRange = (el: Element): CharRange | undefined => {
-  const fallback = el.getChildren("fallback", NS.FALLBACK).find((f) => f.attrs.for === NS.REPLY);
+  const fallback = el
+    .getChildren("fallback", NS.FALLBACK)
+    .find((f) => HIDDEN_FALLBACKS.has(String(f.attrs.for)));
   const body = fallback?.getChild("body");
   if (!body) return undefined;
   return { start: Number(body.attrs.start ?? 0), end: Number(body.attrs.end ?? 0) };
@@ -187,6 +222,12 @@ const readReply = (el: Element, quote?: string): ReplyRef | undefined => {
     ...(reply.attrs.to ? { to: reply.attrs.to } : {}),
     ...(quote ? { quote } : {}),
   };
+};
+
+const readForward = (el: Element): ForwardRef | undefined => {
+  const forward = el.getChild("forwarded-from", NS.FORWARD_FROM);
+  if (!forward?.attrs.jid) return undefined;
+  return { jid: forward.attrs.jid, name: forward.attrs.name ?? forward.attrs.jid };
 };
 
 const readServerId = (el: Element, conversationId: string, type: MessageType) => {
@@ -228,6 +269,7 @@ const readChatMessage = async (
   const decoded = await decodeIncomingBody(body, readFallbackRange(el));
   const from = el.attrs.from ?? ctx.me;
   const replyTo = readReply(el, decoded.quote);
+  const forwardedFrom = readForward(el);
   const serverId = envelope.serverId ?? readServerId(el, conversationId, type);
 
   const message: ChatMessage = {
@@ -245,6 +287,7 @@ const readChatMessage = async (
     content: decoded.content,
     encrypted: decoded.encrypted,
     ...(replyTo ? { replyTo } : {}),
+    ...(forwardedFrom ? { forwardedFrom } : {}),
     ...(envelope.carbon ? { carbon: true } : {}),
     ...(envelope.archivedAt ? { archivedAt: envelope.archivedAt } : {}),
   };

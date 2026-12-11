@@ -7,6 +7,9 @@ import { useComposerStore } from "@stores/useComposerStore";
 import { useChatStore } from "@stores/useChatStore";
 import { ChatHeader } from "@features/chat/ChatHeader";
 import { Composer } from "@features/chat/Composer";
+import { ForwardBar } from "@features/chat/ForwardBar";
+import { ForwardDialog } from "@features/chat/ForwardDialog";
+import { useSelecting } from "@stores/useForwardStore";
 import { MessageList } from "@features/chat/MessageList";
 import { useMarkDisplayed } from "@features/chat/useMarkDisplayed";
 import { useFileHistory } from "@features/transfer/useFileHistory";
@@ -114,6 +117,7 @@ export const ChatPane = () => {
   useSearchShortcut();
   const searchOpen = useUiStore((s) => s.searchOpen);
   const galleryOpen = useUiStore((s) => s.galleryOpen);
+  const selecting = useSelecting(activeId ?? "");
 
   if (!activeId || !kind) return <EmptyChat />;
 
@@ -129,8 +133,13 @@ export const ChatPane = () => {
           <ConversationSearch key={`busca-${activeId}`} conversationId={activeId} kind={kind} />
         ) : null}
         <MessageList key={`lista-${activeId}`} conversationId={activeId} kind={kind} />
-        <Composer key={`composer-${activeId}`} conversationId={activeId} kind={kind} />
+        {selecting ? (
+          <ForwardBar />
+        ) : (
+          <Composer key={`composer-${activeId}`} conversationId={activeId} kind={kind} />
+        )}
       </section>
+      <ForwardDialog />
       {galleryOpen ? <GalleryPanel conversationId={activeId} /> : null}
     </>
   );

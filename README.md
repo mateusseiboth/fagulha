@@ -18,6 +18,9 @@ Mensageiro desktop (Windows e Linux) para o Openfire da empresa, compatível com
   criptografia. Os demais mandam aberto, sem a opção, e leem normalmente o que chega cifrado.
 - Resposta a mensagem (XEP-0461, com o mesmo fallback do Dino), blocos de código com realce,
   links clicáveis.
+- **Encaminhar**: seleciona mensagens (texto, código, figurinha) e manda para uma ou mais conversas,
+  marcadas "Encaminhada de Fulano". O Spark recebe a etiqueta como primeira linha do texto; arquivo
+  não se encaminha.
 - Figurinhas (`dinosticker:v1`): coleção local, adicionar por arquivo, arrastar ou colar, salvar
   figurinha recebida. As grandes (acima de ~570 KB, até 10 MB) vão em pedaços pelo PubSub do
   servidor (`dinosticker:v2`), que só o Fagulha lê por enquanto.

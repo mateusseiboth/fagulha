@@ -1,11 +1,13 @@
-import { Lock, Reply } from "lucide-react";
+import { Check, Forward, Lock, Reply } from "lucide-react";
 import { memo } from "react";
 import { formatMessageTime } from "@core/chat/preview";
 import type { ChatContent } from "@core/chat/chatContent";
+import { isForwardable } from "@core/chat/forward";
 import type { ChatMessage } from "@core/xmpp/stanzas/message";
 import { Avatar } from "@components/ui/Avatar";
 import { cn } from "@lib/cn";
 import { useChatStore } from "@stores/useChatStore";
+import { useForwardStore, useSelecting } from "@stores/useForwardStore";
 import { useUiStore } from "@stores/useUiStore";
 import { StickerView } from "@features/stickers/StickerView";
 import { FileCard } from "@features/transfer/FileCard";
@@ -41,6 +43,35 @@ const renderContent = (message: ChatMessage) =>
 const BARE_KINDS = new Set<ChatContent["kind"]>(["sticker", "event"]);
 const isBare = (content: ChatContent) => BARE_KINDS.has(content.kind);
 
+/** "Encaminhada · de Fulano" em cima do conteúdo. */
+const ForwardedLabel = ({ name, outgoing }: { name: string; outgoing: boolean }) => (
+  <p
+    className={cn(
+      "mb-1 flex items-center gap-1 text-[11.5px] italic",
+      outgoing ? "text-white/75" : "text-ink-400",
+    )}
+  >
+    <Forward className="size-3" />
+    Encaminhada · de {name}
+  </p>
+);
+
+/** Marca de seleção no lugar dos botões de ação, quando escolhendo o que encaminhar. */
+const SelectMark = ({ checked, enabled }: { checked: boolean; enabled: boolean }) => (
+  <span
+    className={cn(
+      "flex size-5 shrink-0 self-center items-center justify-center rounded-full border",
+      checked ? "border-brand-500 bg-brand-500 text-white" : "border-ink-600",
+      !enabled && "opacity-30",
+    )}
+  >
+    {checked ? <Check className="size-3" /> : null}
+  </span>
+);
+
+const ACTION_BUTTON =
+  "flex size-7 shrink-0 self-center items-center justify-center rounded-full text-ink-500 opacity-0 transition-opacity group-hover:opacity-100 hover:bg-ink-800 hover:text-ink-100";
+
 const senderOf = (m: ChatMessage) =>
   m.type === "groupchat" ? (m.senderName ?? "") : displayNameOf(m.from);
 
@@ -51,13 +82,21 @@ export const MessageBubble = memo(
     const outgoing = message.direction === "out";
     const sender = senderOf(message);
     const showName = first && !outgoing && message.type === "groupchat";
+    const selecting = useSelecting(message.conversationId);
+    const checked = useForwardStore((s) => selecting && s.selected.includes(message.id));
+    const forwardable = isForwardable(message);
+    const startForward = () => useForwardStore.getState().start(message.conversationId, message.id);
+    const toggle = () => forwardable && useForwardStore.getState().toggle(message.id);
 
     return (
       <div
+        onClick={selecting ? toggle : undefined}
         className={cn(
           "group flex items-end gap-2 px-6",
           outgoing ? "flex-row-reverse" : "flex-row",
           first ? "mt-3" : "mt-0.5",
+          selecting && forwardable && "cursor-pointer",
+          checked && "bg-brand-500/5",
         )}
       >
         <div className="w-8 shrink-0">
@@ -105,6 +144,12 @@ export const MessageBubble = memo(
                 <p className="line-clamp-3 whitespace-pre-wrap">{message.replyTo.quote}</p>
               </div>
             ) : null}
+            {message.forwardedFrom ? (
+              <ForwardedLabel
+                name={message.forwardedFrom.name}
+                outgoing={outgoing && !isBare(message.content)}
+              />
+            ) : null}
             {renderContent(message)}
           </div>
 
@@ -119,13 +164,20 @@ export const MessageBubble = memo(
           ) : null}
         </div>
 
-        <button
-          onClick={() => setReplyTo(message)}
-          title="Responder"
-          className="flex size-7 shrink-0 self-center items-center justify-center rounded-full text-ink-500 opacity-0 transition-opacity group-hover:opacity-100 hover:bg-ink-800 hover:text-ink-100"
-        >
-          <Reply className="size-4" />
-        </button>
+        {selecting ? (
+          <SelectMark checked={checked} enabled={forwardable} />
+        ) : (
+          <>
+            <button onClick={() => setReplyTo(message)} title="Responder" className={ACTION_BUTTON}>
+              <Reply className="size-4" />
+            </button>
+            {forwardable ? (
+              <button onClick={startForward} title="Encaminhar" className={ACTION_BUTTON}>
+                <Forward className="size-4" />
+              </button>
+            ) : null}
+          </>
+        )}
       </div>
     );
   },

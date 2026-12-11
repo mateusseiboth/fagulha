@@ -5,6 +5,7 @@
  * nos testes) e devolve tudo por um `SessionSink`. Decisão de cadeado, formato do Dino e
  * stanzas ficam nos módulos próprios; aqui só se compõe.
  */
+import { buildForwardFallback } from "@core/chat/forward";
 import { createStickerPubsub } from "@core/stickers/stickerPubsub";
 import type { Element } from "@xmpp/xml";
 import type { ChatContent } from "@core/chat/chatContent";
@@ -41,6 +42,7 @@ import {
   parseIncomingMessage,
   type AlertMessage,
   type ChatMessage,
+  type ForwardRef,
   type ChatState,
   type IncomingStanza,
   type Marker,
@@ -104,6 +106,8 @@ export interface SendRequest {
   kind: ConversationKind;
   content: MessageContent;
   replyTo?: ChatMessage;
+  /** Encaminhada: quem escreveu a original. */
+  forwardedFrom?: ForwardRef;
 }
 
 const HISTORY_PAGE_SIZE = 50;
@@ -301,7 +305,9 @@ export const createXmppSession = (options: SessionOptions) => {
     const type = MESSAGE_TYPE_BY_KIND[request.kind];
     const encrypt = isEncrypted(request.conversationId, request.kind);
     const reply = buildReply(request.replyTo);
-    const plain = (reply?.fallback ?? "") + serializeDinoContent(request.content);
+    const forward = request.forwardedFrom;
+    const forwardFallback = forward ? buildForwardFallback(forward.name) : "";
+    const plain = (reply?.fallback ?? "") + forwardFallback + serializeDinoContent(request.content);
     const body = await encodeOutgoingBody({ kind: "text", text: plain }, { encrypt });
     const attention = isAttention(request.content);
 
@@ -322,6 +328,9 @@ export const createXmppSession = (options: SessionOptions) => {
               },
             }
           : {}),
+        ...(forward
+          ? { forward: { ...forward, fallbackLength: Array.from(forwardFallback).length } }
+          : {}),
       }),
     );
 
@@ -335,6 +344,7 @@ export const createXmppSession = (options: SessionOptions) => {
       content: request.content,
       encrypted: encrypt,
       ...(reply ? { replyTo: { id: reply.id, to: reply.to, quote: reply.quote } } : {}),
+      ...(forward ? { forwardedFrom: forward } : {}),
     };
   };
 
