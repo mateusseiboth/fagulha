@@ -1,0 +1,78 @@
+# Fagulha
+
+Mensageiro desktop (Windows e Linux) para o Openfire da empresa, compatível com o **Dino custom**
+(`~/dev/dino`) e com o **Spark**. Tem abas separadas de WhatsApp e Telegram, só para uso local.
+
+![logo](src/assets/logo.svg)
+
+## O que já faz
+
+- Login XMPP por WebSocket com **SCRAM-SHA-1** (nunca PLAIN: o servidor não tem TLS), login
+  automático com a senha no cofre do sistema (Secret Service / Credential Manager).
+- Contatos por grupo compartilhado, com presença; conversas; salas favoritas (formato do Spark e
+  do Dino).
+- Histórico do servidor (MAM), carregado ao rolar para cima. Carbons: o que você manda pelo Dino
+  aparece aqui e vice-versa.
+- **Cadeado por conversa** no protocolo do Dino custom (`dinoenc:v2`): automático (cifra para
+  quem usa Dino ou Fagulha, abre para quem usa Spark), sempre cifrar ou sem criptografia.
+- Resposta a mensagem (XEP-0461, com o mesmo fallback do Dino), blocos de código com realce,
+  links clicáveis.
+- Figurinhas (`dinosticker:v1`): coleção local, adicionar por arquivo, arrastar ou colar, salvar
+  figurinha recebida.
+- Efeitos `/attention` (traz a janela para frente, mesmo minimizada), `/party` e `/space`.
+- Alertas do servidor (mensagens `headline`) em banner e notificação.
+- Mensagem em massa (XEP-0033): separa sozinho quem recebe cifrado de quem recebe aberto.
+- Presença manual (disponível, ausente, ocupado) e **ausente automático depois de 2 minutos sem
+  usar o computador**, inclusive com o app minimizado.
+- Bandeja do sistema: fechar a janela não desconecta.
+
+## Rodando
+
+Pré-requisitos: Bun, Rust (1.92+), e no Linux o `webkit2gtk-4.1` de desenvolvimento.
+
+```bash
+bun install
+bun run tauri dev        # app desktop
+bun run dev              # só a interface no navegador (sem ociosidade do sistema nem cofre)
+```
+
+Build:
+
+```bash
+bun run tauri build      # Linux: deb, rpm, AppImage
+bun run tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc   # Windows (NSIS)
+```
+
+## Servidor
+
+| Item | Valor padrão |
+|---|---|
+| Endereço | `ws://192.0.2.20:7070/ws/` |
+| Domínio | `example.com` |
+
+Os dois podem ser trocados na tela de login, em **Servidor**.
+
+## Qualidade
+
+```bash
+bun run check   # oxfmt --check, oxlint, tsc --noEmit (TypeScript 7) e bun test
+```
+
+## Estrutura
+
+```text
+src/core/        regras puras e testadas (protocolo do Dino, XMPP, cadeado, presença, chat)
+src/features/    telas e hooks por assunto (auth, chat, sidebar, stickers, presence, mass…)
+src/stores/      zustand
+src/components/  componentes de interface do projeto
+src-tauri/       casca Rust: ociosidade do sistema, cofre de senhas, bandeja
+sidecar/         WhatsApp e Telegram em Go (processo separado, dados só locais)
+docs/            protocolo do sidecar e logo de referência
+```
+
+## WhatsApp e Telegram
+
+Ficam num processo Go à parte (`sidecar/`), com dados e contatos **100% separados** do XMPP e
+guardados só neste computador. O contrato está em
+[docs/sidecar-protocol.md](docs/sidecar-protocol.md). A tela de conexão já existe; a ligação com o
+sidecar entra na próxima versão.

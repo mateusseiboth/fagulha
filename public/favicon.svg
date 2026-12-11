@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>Fagulha</title>
+  <ellipse cx="236" cy="300" rx="178" ry="160" fill="#FF5A0A"/>
+  <path d="M104 368 L88 478 L200 438 Z" fill="#FF5A0A"/>
+  <path fill="#FF9F1C" transform="translate(312 286) scale(0.74) translate(-330 -300)" d="M292 36 C 350 84 404 140 398 214 C 420 198 432 176 434 150 C 480 204 496 282 466 344 C 438 402 380 438 318 438 C 246 438 196 386 196 316 C 196 244 262 208 286 150 C 298 120 300 76 292 36 Z"/>
+  <path fill="#FFFFFF" d="M246 210 C 252 270 272 290 332 296 C 272 302 252 322 246 382 C 240 322 220 302 160 296 C 220 290 240 270 246 210 Z"/>
+</svg>

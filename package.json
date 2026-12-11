@@ -1,0 +1,52 @@
+{
+  "name": "fagulha",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "tauri": "tauri",
+    "test": "bun test",
+    "lint": "oxlint",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "typecheck": "tsc --noEmit",
+    "check": "oxfmt --check && oxlint && tsc --noEmit && bun test"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "^5.108.7",
+    "@tanstack/react-virtual": "^3.14.34",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-notification": "^2.8.1",
+    "@tauri-apps/plugin-shell": "^2.6.0",
+    "@xmpp/client": "^0.14.0",
+    "@xmpp/jid": "0.14.0",
+    "@xmpp/xml": "0.14.0",
+    "clsx": "^2.1.1",
+    "highlight.js": "^11.12.0",
+    "idb-keyval": "^6.3.0",
+    "lucide-react": "^1.90.0",
+    "qrcode": "^1.5.4",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwind-merge": "^3.7.3",
+    "zod": "^4.6.7",
+    "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@tauri-apps/cli": "^2.13.0",
+    "@types/bun": "^1.4.5",
+    "@types/qrcode": "^1.5.6",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "ltx": "^3.1.2",
+    "oxfmt": "^0.82.0",
+    "oxlint": "^1.97.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "7",
+    "vite": "^8.4.2"
+  }
+}

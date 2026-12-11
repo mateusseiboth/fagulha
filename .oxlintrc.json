@@ -1,0 +1,29 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "ignorePatterns": ["dist", "node_modules", "src-tauri/target", "sidecar"],
+  "jsPlugins": [{ "name": "quality", "specifier": "./lint/oxlint-quality.mjs" }],
+  "plugins": ["eslint", "typescript", "react"],
+  "env": { "browser": true, "es2024": true },
+  "categories": { "correctness": "error" },
+  "rules": {
+    "quality/no-enum": "error",
+    "react/rules-of-hooks": "error",
+    "react/set-state-in-effect": "error",
+    "react/refs": "error",
+    "react/incompatible-library": "error",
+    "react/only-export-components": ["warn", { "allowConstantExport": true }],
+    "eslint/no-else-return": "error",
+    "eslint/eqeqeq": "error",
+    "eslint/no-var": "error",
+    "eslint/prefer-const": "error",
+    "typescript/no-unused-vars": [
+      "error",
+      {
+        "argsIgnorePattern": "^_",
+        "varsIgnorePattern": "^_",
+        "caughtErrorsIgnorePattern": "^_"
+      }
+    ]
+  },
+  "overrides": [{ "files": ["**/*.d.ts"], "rules": { "typescript/no-unused-vars": "off" } }]
+}

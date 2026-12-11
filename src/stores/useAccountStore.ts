@@ -1,0 +1,44 @@
+/** Conta XMPP: dados de login (sem senha, que vai para o cofre do sistema) e estado da conexão. */
+import { create } from "zustand";
+import { persist } from "zustand/middleware";
+
+export type ConnectionStatus = "offline" | "connecting" | "online" | "reconnecting" | "error";
+
+export interface SavedAccount {
+  service: string;
+  domain: string;
+  username: string;
+  nick: string;
+  remember: boolean;
+}
+
+export const DEFAULT_ACCOUNT: SavedAccount = {
+  service: "ws://192.0.2.20:7070/ws/",
+  domain: "example.com",
+  username: "",
+  nick: "",
+  remember: true,
+};
+
+interface AccountStore {
+  saved: SavedAccount;
+  status: ConnectionStatus;
+  me?: string;
+  error?: string;
+  setSaved(saved: SavedAccount): void;
+  setStatus(status: ConnectionStatus, error?: string): void;
+  setMe(me: string | undefined): void;
+}
+
+export const useAccountStore = create<AccountStore>()(
+  persist(
+    (set) => ({
+      saved: DEFAULT_ACCOUNT,
+      status: "offline",
+      setSaved: (saved) => set({ saved }),
+      setStatus: (status, error) => set({ status, error }),
+      setMe: (me) => set({ me }),
+    }),
+    { name: "fagulha.account", partialize: (s) => ({ saved: s.saved }) },
+  ),
+);

@@ -1,0 +1,93 @@
+/**
+ * Conexão XMPP viva do app (uma só). Cria o cliente, a sessão e liga os eventos do xmpp.js às
+ * stores. A tela fala com isto pelos hooks de `@features/*`, nunca direto.
+ */
+import { describeLoginError } from "@core/chat/preview";
+import { resolvePresence } from "@core/presence/presencePolicy";
+import { computeCapsVer, FAGULHA_DISCO } from "@core/xmpp/caps";
+import { createXmppClient, type XmppAccount } from "@core/xmpp/xmppClient";
+import { createXmppSession, type XmppSession } from "@core/xmpp/xmppSession";
+import { useAccountStore, type ConnectionStatus } from "@stores/useAccountStore";
+import { useChatStore } from "@stores/useChatStore";
+import { usePresenceStore } from "@stores/usePresenceStore";
+import { createStoreSink } from "@features/xmpp/storeSink";
+
+type Runtime = { entity: ReturnType<typeof createXmppClient>["entity"]; session: XmppSession };
+
+let runtime: Runtime | undefined;
+
+const XMPP_STATUS: Record<string, ConnectionStatus> = {
+  connecting: "connecting",
+  connect: "connecting",
+  opening: "connecting",
+  open: "connecting",
+  online: "online",
+  disconnect: "reconnecting",
+  offline: "offline",
+};
+
+export const getSession = () => runtime?.session;
+
+const currentPresence = () => {
+  const presence = resolvePresence({
+    manual: usePresenceStore.getState().manual,
+    idleSeconds: 0,
+    now: Date.now(),
+  });
+  usePresenceStore.getState().setPublished(presence);
+  return presence;
+};
+
+export const connectXmpp = async (account: XmppAccount & { nick: string }) => {
+  await disconnectXmpp();
+  const accountStore = useAccountStore.getState();
+  accountStore.setStatus("connecting");
+
+  const { entity, connection } = createXmppClient(account);
+  const session = createXmppSession({
+    connection,
+    sink: createStoreSink(),
+    nick: account.nick,
+    capsVer: await computeCapsVer(FAGULHA_DISCO),
+    clientsOf: (jid) => useChatStore.getState().clientsOf(jid),
+    lockOf: (id) => useChatStore.getState().lockOf(id),
+  });
+  runtime = { entity, session };
+
+  entity.on(
+    "stanza",
+    (el) => void session.handleStanza(el).catch((e: unknown) => console.error("[XMPP] stanza", e)),
+  );
+  entity.on("status", (status) => {
+    const mapped = XMPP_STATUS[status];
+    if (mapped && useAccountStore.getState().status !== "error")
+      useAccountStore.getState().setStatus(mapped);
+  });
+  entity.on("online", () => {
+    useAccountStore.getState().setMe(connection.me);
+    void session
+      .start(currentPresence())
+      .catch((e: unknown) => console.error("[XMPP] início da sessão", e));
+  });
+  entity.on("error", (error) => console.error("[XMPP]", error));
+
+  try {
+    await entity.start();
+  } catch (error) {
+    runtime = undefined;
+    await entity.stop().catch(() => undefined);
+    const message = describeLoginError(error as { condition?: string; name?: string });
+    useAccountStore.getState().setStatus("error", message);
+    throw new Error(message, { cause: error });
+  }
+};
+
+export const disconnectXmpp = async () => {
+  const current = runtime;
+  runtime = undefined;
+  if (!current) return;
+  current.entity.removeAllListeners();
+  await current.entity.stop().catch(() => undefined);
+  useAccountStore.getState().setStatus("offline");
+  useChatStore.getState().reset();
+};

@@ -1,0 +1,98 @@
+import { Lock, MessageSquarePlus } from "lucide-react";
+import { useShallow } from "zustand/react/shallow";
+import { summarizePresence } from "@core/chat/contacts";
+import { sortConversations, type Conversation } from "@core/chat/conversationReducer";
+import { formatListTime, previewOf } from "@core/chat/preview";
+import { Avatar } from "@components/ui/Avatar";
+import { cn } from "@lib/cn";
+import { useChatStore } from "@stores/useChatStore";
+import { useUiStore } from "@stores/useUiStore";
+import { matchesSearch, useConversationTitle } from "@features/sidebar/useConversationTitle";
+
+const ConversationItem = ({ conversation }: { conversation: Conversation }) => {
+  const title = useConversationTitle(conversation.id);
+  const active = useChatStore((s) => s.activeId === conversation.id);
+  const show = useChatStore((s) =>
+    conversation.kind === "direct" ? summarizePresence(s.presences, conversation.id) : undefined,
+  );
+  const typing = useChatStore((s) => s.chatStates[conversation.id] === "composing");
+  const open = useChatStore((s) => s.openConversation);
+  const last = conversation.lastMessage;
+  const preview = last
+    ? `${last.direction === "out" ? "Você: " : ""}${previewOf(last.content)}`
+    : "Sem mensagens ainda";
+
+  return (
+    <button
+      onClick={() => open(conversation.id, conversation.kind)}
+      className={cn(
+        "flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors hover:bg-ink-800",
+        active && "bg-gradient-to-r from-brand-500/15 to-transparent hover:from-brand-500/20",
+      )}
+    >
+      <Avatar
+        jid={conversation.id}
+        name={title}
+        group={conversation.kind === "group"}
+        {...(show ? { show } : {})}
+      />
+      <div className="min-w-0 flex-1">
+        <div className="flex items-baseline justify-between gap-2">
+          <p
+            className={cn("truncate text-sm font-medium", conversation.unread > 0 && "text-white")}
+          >
+            {title}
+          </p>
+          {last ? (
+            <span className="shrink-0 text-[11px] text-ink-500">
+              {formatListTime(last.timestamp)}
+            </span>
+          ) : null}
+        </div>
+        <div className="flex items-center gap-2">
+          {last?.encrypted ? <Lock className="size-3 shrink-0 text-ember-400/80" /> : null}
+          <p className={cn("flex-1 truncate text-xs text-ink-400", typing && "text-brand-300")}>
+            {typing ? "digitando…" : preview}
+          </p>
+          {conversation.unread > 0 ? (
+            <span className="min-w-5 shrink-0 rounded-full bg-brand-500 px-1.5 text-center text-[11px] leading-5 font-semibold text-white">
+              {conversation.unread}
+            </span>
+          ) : null}
+        </div>
+      </div>
+    </button>
+  );
+};
+
+export const ConversationList = () => {
+  const conversations = useChatStore(useShallow((s) => sortConversations(s.conversations)));
+  const roster = useChatStore((s) => s.roster);
+  const search = useUiStore((s) => s.search);
+  const goContacts = useUiStore((s) => s.setSidebarTab);
+  const visible = conversations.filter((c) =>
+    matchesSearch(search, c.id, roster.find((r) => r.jid === c.id)?.name),
+  );
+
+  if (conversations.length === 0)
+    return (
+      <div className="flex flex-col items-center gap-3 px-6 pt-16 text-center text-sm text-ink-500">
+        <MessageSquarePlus className="size-8 text-ink-600" />
+        Nenhuma conversa aberta.
+        <button
+          onClick={() => goContacts("contacts")}
+          className="text-brand-300 hover:text-brand-200"
+        >
+          Escolher um contato
+        </button>
+      </div>
+    );
+
+  return (
+    <div className="flex flex-col gap-0.5">
+      {visible.map((c) => (
+        <ConversationItem key={c.id} conversation={c} />
+      ))}
+    </div>
+  );
+};

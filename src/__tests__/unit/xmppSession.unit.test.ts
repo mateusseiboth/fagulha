@@ -1,0 +1,229 @@
+/**
+ * Sessão XMPP: o que acontece ao conectar, ao receber, ao enviar (cadeado e resposta), ao pedir
+ * histórico e na mensagem em massa. Conexão FALSA (sem rede): grava o que foi enviado e responde
+ * IQs com XML pronto.
+ */
+import { describe, expect, mock, test } from "bun:test";
+import { parse } from "ltx";
+import type { Element } from "@xmpp/xml";
+import { decryptDinoText } from "@core/dino/dinoCrypto";
+import type { ClientFamily, LockSetting } from "@core/encryption/encryptionPolicy";
+import { NS } from "@core/xmpp/namespaces";
+import type { ChatMessage } from "@core/xmpp/stanzas/message";
+import { createXmppSession, type SessionSink, type XmppConnection } from "@core/xmpp/xmppSession";
+
+const EU = "marcos@example.com";
+
+const makeSink = (): SessionSink & { messages: ChatMessage[] } => {
+  const messages: ChatMessage[] = [];
+  return {
+    messages,
+    onMessages: mock((list: ChatMessage[]) => void messages.push(...list)),
+    onAlert: mock(() => {}),
+    onChatState: mock(() => {}),
+    onMarker: mock(() => {}),
+    onPresence: mock(() => {}),
+    onRoster: mock(() => {}),
+    onBookmarks: mock(() => {}),
+    onDeliveryError: mock(() => {}),
+  };
+};
+
+const RESPOSTAS_IQ: Record<string, string> = {
+  [NS.ROSTER]: `<iq type="result"><query xmlns="${NS.ROSTER}"><item jid="ana@q" name="Ana" subscription="both"/></query></iq>`,
+  [NS.PRIVATE]: `<iq type="result"><query xmlns="${NS.PRIVATE}"><storage xmlns="${NS.BOOKMARKS_LEGACY}"><conference jid="dev@conference.q" autojoin="true"/></storage></query></iq>`,
+  [NS.PUBSUB]: `<iq type="result"><pubsub xmlns="${NS.PUBSUB}"><items node="${NS.BOOKMARKS2}"/></pubsub></iq>`,
+};
+
+const childNs = (el: Element) => el.getChildElements()[0]?.getNS() ?? "";
+
+const makeConnection = (
+  respond?: (el: Element, conn: XmppConnection) => Promise<Element | undefined>,
+) => {
+  const sent: Element[] = [];
+  const requests: Element[] = [];
+  const connection: XmppConnection = {
+    me: EU,
+    send: mock(async (el: Element) => void sent.push(el)),
+    request: mock(async (el: Element) => {
+      requests.push(el);
+      const custom = await respond?.(el, connection);
+      return custom ?? parse(RESPOSTAS_IQ[childNs(el)] ?? `<iq type="result"/>`);
+    }),
+  };
+  return { connection, sent, requests };
+};
+
+const makeSession = (over: {
+  connection?: XmppConnection;
+  clients?: Record<string, ClientFamily[]>;
+  lock?: LockSetting;
+  sink?: ReturnType<typeof makeSink>;
+}) => {
+  const sink = over.sink ?? makeSink();
+  const conn = makeConnection();
+  let seq = 0;
+  const session = createXmppSession({
+    connection: over.connection ?? conn.connection,
+    sink,
+    nick: "Marcos",
+    capsVer: "ver",
+    clientsOf: (jid) => over.clients?.[jid] ?? [],
+    lockOf: () => over.lock ?? "auto",
+    newId: () => `id-${++seq}`,
+    now: () => 5000,
+  });
+  return { session, sink, ...conn };
+};
+
+describe("start", () => {
+  test("liga carbons, carrega contatos, publica presença e entra nas salas favoritas", async () => {
+    const { session, sink, sent, requests } = makeSession({});
+    await session.start({ show: "online", auto: false });
+
+    expect(requests.map(childNs)).toEqual(
+      expect.arrayContaining([NS.CARBONS, NS.ROSTER, NS.PRIVATE, NS.PUBSUB]),
+    );
+    expect(sink.onRoster).toHaveBeenCalledWith([
+      { jid: "ana@q", name: "Ana", subscription: "both", groups: [] },
+    ]);
+    expect(sent.some((el) => el.is("presence") && !el.attrs.to)).toBe(true);
+    expect(sent.some((el) => el.is("presence") && el.attrs.to === "dev@conference.q/Marcos")).toBe(
+      true,
+    );
+  });
+});
+
+describe("handleStanza", () => {
+  test("mensagem recebida vai para a tela", async () => {
+    const { session, sink } = makeSession({});
+    await session.handleStanza(
+      parse(`<message from="ana@q/d" type="chat" id="r1"><body>oi</body></message>`),
+    );
+    expect(sink.messages.map((m) => m.id)).toEqual(["r1"]);
+  });
+});
+
+describe("sendMessage", () => {
+  test("contato no Dino com cadeado automático recebe cifrado; a tela guarda o texto aberto", async () => {
+    const { session, sent } = makeSession({ clients: { "ana@q": ["dino"] } });
+    const message = await session.sendMessage({
+      conversationId: "ana@q",
+      kind: "direct",
+      content: { kind: "text", text: "oi" },
+    });
+
+    const body = sent.at(-1)?.getChildText("body") ?? "";
+    expect(body.startsWith("dinoenc:v2:")).toBe(true);
+    expect(await decryptDinoText(body)).toBe("oi");
+    expect(message).toMatchObject({
+      id: "id-1",
+      direction: "out",
+      encrypted: true,
+      content: { kind: "text", text: "oi" },
+    });
+  });
+
+  test("contato no Spark recebe aberto", async () => {
+    const { session, sent } = makeSession({ clients: { "bia@q": ["spark"] } });
+    await session.sendMessage({
+      conversationId: "bia@q",
+      kind: "direct",
+      content: { kind: "text", text: "oi" },
+    });
+    expect(sent.at(-1)?.getChildText("body")).toBe("oi");
+  });
+
+  test("resposta cifra fallback e texto juntos, e o fallback é contado em caracteres", async () => {
+    const { session, sent } = makeSession({ lock: "encrypted" });
+    const original: ChatMessage = {
+      id: "orig",
+      conversationId: "ana@q",
+      from: "ana@q/d",
+      direction: "in",
+      type: "chat",
+      timestamp: 1,
+      content: { kind: "text", text: "tudo bem? 🔥" },
+      encrypted: true,
+    };
+    const message = await session.sendMessage({
+      conversationId: "ana@q",
+      kind: "direct",
+      content: { kind: "text", text: "sim" },
+      replyTo: original,
+    });
+
+    const el = sent.at(-1)!;
+    expect(await decryptDinoText(el.getChildText("body") ?? "")).toBe("> tudo bem? 🔥\nsim");
+    expect(el.getChild("reply", NS.REPLY)?.attrs).toMatchObject({ to: "ana@q/d", id: "orig" });
+    expect(el.getChild("fallback", NS.FALLBACK)?.getChild("body")?.attrs.end).toBe("14");
+    expect(message.replyTo).toEqual({ id: "orig", to: "ana@q/d", quote: "tudo bem? 🔥" });
+  });
+
+  test("em sala, a resposta usa o id que a sala deu", async () => {
+    const { session, sent } = makeSession({});
+    const original: ChatMessage = {
+      id: "local",
+      serverId: "room-1",
+      conversationId: "dev@conference.q",
+      from: "dev@conference.q/Bia",
+      direction: "in",
+      type: "groupchat",
+      timestamp: 1,
+      content: { kind: "text", text: "a" },
+      encrypted: false,
+    };
+    await session.sendMessage({
+      conversationId: "dev@conference.q",
+      kind: "group",
+      content: { kind: "text", text: "b" },
+      replyTo: original,
+    });
+    expect(sent.at(-1)?.attrs.type).toBe("groupchat");
+    expect(sent.at(-1)?.getChild("reply", NS.REPLY)?.attrs.id).toBe("room-1");
+  });
+});
+
+describe("loadHistory", () => {
+  test("resultados do MAM voltam para quem pediu, não para a tela", async () => {
+    const sink = makeSink();
+    const { connection } = makeConnection(async (el, conn) => {
+      if (childNs(el) !== NS.MAM) return undefined;
+      const queryId = el.getChild("query", NS.MAM)?.attrs.queryid;
+      await session.handleStanza(
+        parse(
+          `<message from="${conn.me}"><result xmlns="${NS.MAM}" queryid="${queryId}" id="s1"><forwarded xmlns="${NS.FORWARD}">` +
+            `<delay xmlns="${NS.DELAY}" stamp="2026-12-10T10:00:00Z"/><message xmlns="jabber:client" from="ana@q/d" to="${EU}" type="chat" id="h1"><body>velha</body></message>` +
+            `</forwarded></result></message>`,
+        ),
+      );
+      return parse(
+        `<iq type="result"><fin xmlns="${NS.MAM}" complete="true"><set xmlns="${NS.RSM}"><first>s1</first></set></fin></iq>`,
+      );
+    });
+    const { session } = makeSession({ connection, sink });
+
+    const page = await session.loadHistory({ conversationId: "ana@q", kind: "direct" });
+    expect(page).toMatchObject({ complete: true, messages: [{ id: "h1", serverId: "s1" }] });
+    expect(sink.messages).toEqual([]);
+  });
+});
+
+describe("sendMulticast", () => {
+  test("separa quem decifra de quem não decifra em dois envios", async () => {
+    const { session, sent } = makeSession({});
+    await session.sendMulticast({
+      recipients: [
+        { jid: "ana@q", clients: ["dino"] },
+        { jid: "bia@q", clients: ["spark"] },
+      ],
+      content: { kind: "text", text: "aviso geral" },
+    });
+    const multicasts = sent.filter((el) => el.getChild("addresses", NS.ADDRESS));
+    expect(multicasts).toHaveLength(2);
+    const [cifrado, aberto] = multicasts;
+    expect(cifrado?.getChildText("body")?.startsWith("dinoenc:v2:")).toBe(true);
+    expect(cifrado?.attrs.to).toBe("example.com");
+    expect(aberto?.getChildText("body")).toBe("aviso geral");
+  });
+});

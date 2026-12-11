@@ -1,0 +1,14 @@
+# Os aliases daqui espelham o `paths` do tsconfig.json. O teste `aliases.unit.test.ts`
+# reprova se os dois saírem de sincronia.
+[alias]
+"@core/*" = "./src/core/*"
+"@features/*" = "./src/features/*"
+"@components/*" = "./src/components/*"
+"@stores/*" = "./src/stores/*"
+"@hooks/*" = "./src/hooks/*"
+"@lib/*" = "./src/lib/*"
+"@test/*" = "./src/__tests__/support/*"
+"@assets/*" = "./src/assets/*"
+
+[test]
+preload = ["./src/lib/zod-setup.ts"]

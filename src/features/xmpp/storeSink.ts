@@ -1,0 +1,71 @@
+/**
+ * Liga a sessão às stores e aos efeitos colaterais de quem recebe: notificação, efeito visual e
+ * `/attention` trazendo a janela para frente (mesmo minimizada, como no Dino).
+ */
+import { previewOf } from "@core/chat/preview";
+import type { DinoEvent } from "@core/dino/dinoContent";
+import { bareJid, localOf } from "@core/xmpp/jid";
+import type { ChatMessage } from "@core/xmpp/stanzas/message";
+import type { SessionSink } from "@core/xmpp/xmppSession";
+import { platform } from "@lib/platform";
+import { useChatStore } from "@stores/useChatStore";
+import { useEffectsStore } from "@stores/useEffectsStore";
+
+export const displayNameOf = (jid: string) => {
+  const bare = bareJid(jid);
+  return useChatStore.getState().roster.find((c) => c.jid === bare)?.name ?? localOf(bare);
+};
+
+const senderLabel = (m: ChatMessage) =>
+  m.type === "groupchat"
+    ? `${m.senderName ?? ""} em ${localOf(m.conversationId)}`
+    : displayNameOf(m.from);
+
+const EVENT_REACTIONS: Record<DinoEvent, () => void> = {
+  attention: () => {
+    useEffectsStore.getState().play("attention");
+    void platform.bringToFront();
+  },
+  party: () => useEffectsStore.getState().play("party"),
+  space: () => useEffectsStore.getState().play("space"),
+};
+
+const reactToEvents = (messages: ChatMessage[]) =>
+  messages
+    .filter((m) => m.direction === "in" && m.content.kind === "event")
+    .forEach((m) => m.content.kind === "event" && EVENT_REACTIONS[m.content.event]());
+
+/** Mensagem que chegou agora (não histórico). Mais de 2 min de atraso é entrega offline: não notifica um por um. */
+const FRESH_MS = 2 * 60_000;
+
+const notifyIncoming = async (messages: ChatMessage[]) => {
+  const fresh = messages.filter((m) => m.direction === "in" && Date.now() - m.timestamp < FRESH_MS);
+  if (fresh.length === 0) return;
+  const focused = await platform.isFocused();
+  const activeId = useChatStore.getState().activeId;
+  fresh
+    .filter((m) => !focused || m.conversationId !== activeId)
+    .forEach((m) => void platform.notify(senderLabel(m), previewOf(m.content)));
+};
+
+export const createStoreSink = (): SessionSink => {
+  const chat = () => useChatStore.getState();
+  return {
+    onMessages: (messages) => {
+      chat().addMessages(messages);
+      reactToEvents(messages);
+      void notifyIncoming(messages);
+    },
+    onAlert: (alert) => {
+      chat().pushAlert(alert);
+      void platform.notify(alert.subject ?? "Alerta", alert.text);
+    },
+    onChatState: (from, state) => chat().setChatState(from, state),
+    onMarker: () => {},
+    onPresence: (presence) => chat().applyPresence(presence),
+    onRoster: (roster) => chat().setRoster(roster),
+    onBookmarks: (bookmarks) => chat().setBookmarks(bookmarks),
+    onDeliveryError: (id, from, condition) =>
+      console.warn("[XMPP] entrega recusada", { id, from, condition }),
+  };
+};

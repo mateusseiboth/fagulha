@@ -1,0 +1,108 @@
+import { ImagePlus, Plus, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState, type DragEvent } from "react";
+import { cn } from "@lib/cn";
+import type { StoredSticker } from "@features/stickers/stickerLibrary";
+import { useStickers } from "@features/stickers/useStickers";
+
+const filesOf = (list: FileList | null | undefined) => [...(list ?? [])];
+
+export const StickerPicker = ({ onPick }: { onPick: (sticker: StoredSticker) => void }) => {
+  const { data: stickers = [], importStickers, removeSticker, isImporting } = useStickers();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
+
+  // Ctrl+V com uma imagem copiada adiciona direto na coleção.
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => {
+      const files = filesOf(event.clipboardData?.files);
+      if (files.length === 0) return;
+      event.preventDefault();
+      void importStickers(files);
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [importStickers]);
+
+  const onDrop = (event: DragEvent) => {
+    event.preventDefault();
+    setDragging(false);
+    void importStickers(filesOf(event.dataTransfer.files));
+  };
+
+  return (
+    <div
+      onDragOver={(e) => {
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={onDrop}
+      className={cn(
+        "w-[340px] animate-pop-in rounded-2xl border border-ink-700 bg-ink-850 p-3 shadow-2xl shadow-black/50 transition-colors",
+        dragging && "border-brand-400 bg-brand-500/10",
+      )}
+    >
+      <div className="mb-2 flex items-center justify-between">
+        <p className="text-sm font-medium">Figurinhas</p>
+        <button
+          onClick={() => fileRef.current?.click()}
+          disabled={isImporting}
+          className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-brand-300 hover:bg-ink-750"
+        >
+          <Plus className="size-3.5" />
+          Adicionar
+        </button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/png,image/webp,image/gif,image/jpeg"
+          multiple
+          hidden
+          onChange={(e) => {
+            void importStickers(filesOf(e.target.files));
+            e.target.value = "";
+          }}
+        />
+      </div>
+      {stickers.length === 0 ? (
+        <button
+          onClick={() => fileRef.current?.click()}
+          className="flex w-full flex-col items-center gap-2 rounded-xl border border-dashed border-ink-700 py-8 text-xs text-ink-500 hover:border-brand-500/50 hover:text-ink-300"
+        >
+          <ImagePlus className="size-6" />
+          Arraste, cole (Ctrl+V) ou escolha imagens PNG, WebP ou GIF.
+        </button>
+      ) : (
+        <div className="grid max-h-72 grid-cols-4 gap-2 overflow-y-auto p-0.5">
+          {stickers.map((s) => (
+            <div key={s.hash} className="group relative">
+              <button
+                onClick={() => onPick(s)}
+                className="flex aspect-square w-full items-center justify-center rounded-xl bg-ink-800 p-1.5 transition-transform hover:scale-105 hover:bg-ink-750"
+              >
+                <img
+                  src={`data:${s.mime};base64,${s.data}`}
+                  alt=""
+                  className="max-h-full max-w-full object-contain"
+                  loading="lazy"
+                />
+              </button>
+              <button
+                onClick={() => removeSticker(s.hash)}
+                title="Remover da coleção"
+                className="absolute -top-1 -right-1 hidden size-5 items-center justify-center rounded-full bg-ink-900 text-ink-400 group-hover:flex hover:text-red-300"
+              >
+                <Trash2 className="size-3" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      {stickers.length > 0 ? (
+        <p className="mt-2 text-center text-[11px] text-ink-600">
+          Arraste ou cole imagens aqui para adicionar.
+        </p>
+      ) : null}
+    </div>
+  );
+};

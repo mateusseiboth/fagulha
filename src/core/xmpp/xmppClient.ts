@@ -1,0 +1,71 @@
+/**
+ * Adaptador do xmpp.js: única parte do núcleo que conhece a lib. Entrega uma `XmppConnection`
+ * para a sessão e responde quem o Fagulha é (disco#info e versão), que é como o Dino e o Spark
+ * descobrem que do outro lado tem um Fagulha.
+ *
+ * Sem TLS de propósito (decisão do dono do servidor): `ws://` e login só por SCRAM-SHA-1.
+ */
+import { client, type XmppClient } from "@xmpp/client";
+import { xml } from "@xmpp/xml";
+import { FAGULHA_DISCO } from "@core/xmpp/caps";
+import { bareJid } from "@core/xmpp/jid";
+import { NS } from "@core/xmpp/namespaces";
+import { pickSaslMechanism } from "@core/xmpp/sasl";
+import { ScramSha1Mechanism } from "@core/xmpp/scramSha1";
+import type { XmppConnection } from "@core/xmpp/xmppSession";
+
+export interface XmppAccount {
+  service: string;
+  domain: string;
+  username: string;
+  password: string;
+  resource: string;
+}
+
+export const APP_VERSION = "0.1.0";
+
+export const buildDiscoInfoQuery = (node?: string) =>
+  xml(
+    "query",
+    { xmlns: NS.DISCO_INFO, node },
+    ...FAGULHA_DISCO.identities.map((i) =>
+      xml("identity", { category: i.category, type: i.type, name: i.name }),
+    ),
+    ...FAGULHA_DISCO.features.map((f) => xml("feature", { var: f })),
+  );
+
+const buildVersionQuery = () =>
+  xml("query", { xmlns: NS.VERSION }, xml("name", {}, "Fagulha"), xml("version", {}, APP_VERSION));
+
+const answerIdentity = (entity: XmppClient) => {
+  entity.iqCallee.get(NS.DISCO_INFO, "query", ({ element }) =>
+    buildDiscoInfoQuery(element.attrs.node),
+  );
+  entity.iqCallee.get(NS.VERSION, "query", () => buildVersionQuery());
+};
+
+export const createXmppClient = (account: XmppAccount) => {
+  const entity = client({
+    service: account.service,
+    domain: account.domain,
+    resource: account.resource,
+    credentials: async (authenticate, mechanisms) =>
+      authenticate(
+        { username: account.username, password: account.password },
+        pickSaslMechanism(mechanisms),
+      ),
+  });
+  // O build de navegador do xmpp.js vem sem SCRAM: o nosso (WebCrypto) entra no lugar.
+  entity.saslFactory.use(ScramSha1Mechanism);
+  answerIdentity(entity);
+
+  const connection: XmppConnection = {
+    get me() {
+      return bareJid(entity.jid?.toString() ?? `${account.username}@${account.domain}`);
+    },
+    send: (element) => entity.send(element),
+    request: (element) => entity.iqCaller.request(element),
+  };
+
+  return { entity, connection };
+};

@@ -1,0 +1,138 @@
+/**
+ * Estado do chat XMPP. As regras estão em `@core/chat/*` (puras e testadas); a store só guarda e
+ * chama. Cadeado por conversa e último cliente de cada contato são lembrados entre sessões.
+ */
+import { create } from "zustand";
+import { persist } from "zustand/middleware";
+import { applyContactPresence, findClientsOf, type PresenceMap } from "@core/chat/contacts";
+import {
+  ensureConversation,
+  insertMessages,
+  markConversationRead,
+  type ConversationState,
+} from "@core/chat/conversationReducer";
+import type {
+  ClientFamily,
+  ConversationKind,
+  LockSetting,
+} from "@core/encryption/encryptionPolicy";
+import type { AlertMessage, ChatMessage, ChatState } from "@core/xmpp/stanzas/message";
+import type { RoomBookmark } from "@core/xmpp/stanzas/muc";
+import type { ContactShow, IncomingPresence } from "@core/xmpp/stanzas/presence";
+import type { RosterContact } from "@core/xmpp/stanzas/roster";
+
+export interface Occupant {
+  nick: string;
+  jid?: string;
+  show: ContactShow;
+}
+
+interface ChatStore extends ConversationState {
+  activeId?: string;
+  roster: RosterContact[];
+  presences: PresenceMap;
+  lastKnownClients: Record<string, ClientFamily>;
+  locks: Record<string, LockSetting>;
+  bookmarks: RoomBookmark[];
+  occupants: Record<string, Record<string, Occupant>>;
+  chatStates: Record<string, ChatState>;
+  alerts: AlertMessage[];
+  replyTo?: ChatMessage;
+  historyComplete: Record<string, boolean>;
+
+  addMessages(messages: ChatMessage[], options?: { fromHistory?: boolean }): void;
+  openConversation(id: string, kind: ConversationKind): void;
+  closeConversation(): void;
+  setRoster(roster: RosterContact[]): void;
+  setBookmarks(bookmarks: RoomBookmark[]): void;
+  applyPresence(presence: IncomingPresence): void;
+  setChatState(from: string, state: ChatState): void;
+  pushAlert(alert: AlertMessage): void;
+  dismissAlert(alert: AlertMessage): void;
+  setLock(conversationId: string, lock: LockSetting): void;
+  setReplyTo(message: ChatMessage | undefined): void;
+  setHistoryComplete(conversationId: string, complete: boolean): void;
+  clientsOf(jid: string): ClientFamily[];
+  lockOf(conversationId: string): LockSetting;
+  reset(): void;
+}
+
+const EMPTY = {
+  conversations: {},
+  messages: {},
+  activeId: undefined,
+  roster: [],
+  presences: {},
+  bookmarks: [],
+  occupants: {},
+  chatStates: {},
+  alerts: [],
+  replyTo: undefined,
+  historyComplete: {},
+};
+
+type PresenceApplier = (state: ChatStore, presence: IncomingPresence) => Partial<ChatStore>;
+
+const PRESENCE_APPLIERS: Partial<Record<IncomingPresence["kind"], PresenceApplier>> = {
+  presence: (state, p) => {
+    const next = applyContactPresence(
+      { presences: state.presences, lastKnown: state.lastKnownClients },
+      p as Extract<IncomingPresence, { kind: "presence" }>,
+    );
+    return { presences: next.presences, lastKnownClients: next.lastKnown };
+  },
+  occupant: (state, p) => {
+    const o = p as Extract<IncomingPresence, { kind: "occupant" }>;
+    const { [o.nick]: _gone, ...others } = state.occupants[o.room] ?? {};
+    const room =
+      o.show === "offline"
+        ? others
+        : { ...others, [o.nick]: { nick: o.nick, ...(o.jid ? { jid: o.jid } : {}), show: o.show } };
+    return { occupants: { ...state.occupants, [o.room]: room } };
+  },
+};
+
+export const useChatStore = create<ChatStore>()(
+  persist(
+    (set, get) => ({
+      ...EMPTY,
+      lastKnownClients: {},
+      locks: {},
+
+      addMessages: (messages, options) =>
+        set((s) =>
+          insertMessages(s, messages, {
+            activeId: s.activeId,
+            ...(options?.fromHistory ? { fromHistory: true } : {}),
+          }),
+        ),
+      openConversation: (id, kind) =>
+        set((s) => ({
+          ...markConversationRead(ensureConversation(s, id, kind), id),
+          activeId: id,
+          replyTo: undefined,
+        })),
+      closeConversation: () => set({ activeId: undefined, replyTo: undefined }),
+      setRoster: (roster) => set({ roster }),
+      setBookmarks: (bookmarks) => set({ bookmarks }),
+      applyPresence: (presence) =>
+        set((s) => PRESENCE_APPLIERS[presence.kind]?.(s, presence) ?? {}),
+      setChatState: (from, state) =>
+        set((s) => ({ chatStates: { ...s.chatStates, [from]: state } })),
+      pushAlert: (alert) => set((s) => ({ alerts: [...s.alerts, alert] })),
+      dismissAlert: (alert) => set((s) => ({ alerts: s.alerts.filter((a) => a !== alert) })),
+      setLock: (conversationId, lock) =>
+        set((s) => ({ locks: { ...s.locks, [conversationId]: lock } })),
+      setReplyTo: (replyTo) => set({ replyTo }),
+      setHistoryComplete: (conversationId, complete) =>
+        set((s) => ({ historyComplete: { ...s.historyComplete, [conversationId]: complete } })),
+      clientsOf: (jid) => findClientsOf(get().presences, jid, get().lastKnownClients),
+      lockOf: (conversationId) => get().locks[conversationId] ?? "auto",
+      reset: () => set(EMPTY),
+    }),
+    {
+      name: "fagulha.chat",
+      partialize: (s) => ({ locks: s.locks, lastKnownClients: s.lastKnownClients }),
+    },
+  ),
+);

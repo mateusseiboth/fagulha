@@ -1,0 +1,331 @@
+/**
+ * Stanzas de mensagem: o que sai (direta, sala, massa, resposta) e o que chega.
+ *
+ * A leitura é uma cadeia de leitores (strategy): erro, carbon, MAM, alerta, mensagem com corpo,
+ * estado de chat, marcador. O primeiro que reconhece a stanza decide o que ela é.
+ */
+import { xml, type Element } from "@xmpp/xml";
+import { decodeIncomingBody, type CharRange, type MessageContent } from "@core/dino/dinoContent";
+import { bareJid, isSameBare, resourceOf } from "@core/xmpp/jid";
+import { NS } from "@core/xmpp/namespaces";
+
+export type MessageType = "chat" | "groupchat" | "normal";
+export type Direction = "in" | "out";
+
+export interface ReplyRef {
+  id: string;
+  to?: string;
+  quote?: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  /** Id que o servidor (MAM) ou a sala deu à mensagem. É por ele que se responde numa sala. */
+  serverId?: string;
+  conversationId: string;
+  from: string;
+  senderName?: string;
+  direction: Direction;
+  type: MessageType;
+  timestamp: number;
+  content: MessageContent;
+  encrypted: boolean;
+  replyTo?: ReplyRef;
+}
+
+export interface AlertMessage {
+  id?: string;
+  from: string;
+  subject?: string;
+  text: string;
+  timestamp: number;
+}
+
+export type ChatState = "active" | "composing" | "paused" | "inactive" | "gone";
+export type Marker = "received" | "displayed" | "acknowledged";
+
+export type IncomingStanza =
+  | { kind: "message"; message: ChatMessage; queryId?: string }
+  | { kind: "alert"; alert: AlertMessage }
+  | { kind: "chatState"; from: string; state: ChatState }
+  | { kind: "marker"; from: string; id: string; marker: Marker }
+  | { kind: "error"; id?: string; from?: string; condition: string }
+  | { kind: "ignored" };
+
+export interface ParseContext {
+  /** JID sem recurso da conta logada. */
+  me: string;
+  now?: () => number;
+  /** Meu apelido na sala, para saber se a mensagem da sala é minha. */
+  nickIn?: (room: string) => string | undefined;
+}
+
+// ── Envio ─────────────────────────────────────────────────────────────────────────
+
+export const buildReplyFallback = (quoted: string) => `> ${quoted.replaceAll("\n", "\n> ")}\n`;
+
+export interface OutgoingMessage {
+  id: string;
+  to: string;
+  type: MessageType;
+  body: string;
+  reply?: { to: string; id: string; fallbackLength: number };
+}
+
+const buildReplyElements = (reply?: OutgoingMessage["reply"]) => {
+  if (!reply) return [];
+  return [
+    xml("reply", { xmlns: NS.REPLY, to: reply.to, id: reply.id }),
+    xml(
+      "fallback",
+      { xmlns: NS.FALLBACK, for: NS.REPLY },
+      xml("body", { start: 0, end: reply.fallbackLength }),
+    ),
+  ];
+};
+
+export const buildOutgoingMessage = ({ id, to, type, body, reply }: OutgoingMessage) =>
+  xml(
+    "message",
+    { id, to, type },
+    xml("body", {}, body),
+    xml("origin-id", { xmlns: NS.SID, id }),
+    xml("markable", { xmlns: NS.CHAT_MARKERS }),
+    xml("request", { xmlns: NS.RECEIPTS }),
+    xml("active", { xmlns: NS.CHAT_STATES }),
+    ...buildReplyElements(reply),
+  );
+
+/** XEP-0033: um stanza só, o servidor entrega para cada um. `bcc` para ninguém ver a lista. */
+export const buildMulticastMessage = ({
+  id,
+  server,
+  recipients,
+  body,
+}: {
+  id: string;
+  server: string;
+  recipients: readonly string[];
+  body: string;
+}) =>
+  xml(
+    "message",
+    { id, to: server, type: "chat" },
+    xml(
+      "addresses",
+      { xmlns: NS.ADDRESS },
+      ...recipients.map((jid) => xml("address", { type: "bcc", jid })),
+    ),
+    xml("body", {}, body),
+    xml("origin-id", { xmlns: NS.SID, id }),
+  );
+
+export const buildChatState = (to: string, state: ChatState, type: MessageType = "chat") =>
+  xml(
+    "message",
+    { to, type },
+    xml(state, { xmlns: NS.CHAT_STATES }),
+    xml("no-store", { xmlns: NS.HINTS }),
+  );
+
+export const buildDisplayedMarker = (to: string, id: string, type: MessageType = "chat") =>
+  xml(
+    "message",
+    { to, type },
+    xml("displayed", { xmlns: NS.CHAT_MARKERS, id }),
+    xml("store", { xmlns: NS.HINTS }),
+  );
+
+// ── Leitura ───────────────────────────────────────────────────────────────────────
+
+const MESSAGE_TYPES = new Set<string>(["chat", "groupchat", "normal"]);
+const CHAT_STATES: readonly ChatState[] = ["active", "composing", "paused", "inactive", "gone"];
+const MARKERS: readonly Marker[] = ["received", "displayed", "acknowledged"];
+
+const readType = (el: Element): MessageType => {
+  const type = el.attrs.type ?? "normal";
+  return MESSAGE_TYPES.has(type) ? (type as MessageType) : "normal";
+};
+
+const readDelay = (...elements: Array<Element | undefined>) => {
+  const stamp = elements.map((e) => e?.getChild("delay", NS.DELAY)?.attrs.stamp).find(Boolean);
+  return stamp ? Date.parse(stamp) : undefined;
+};
+
+const readFallbackRange = (el: Element): CharRange | undefined => {
+  const fallback = el.getChildren("fallback", NS.FALLBACK).find((f) => f.attrs.for === NS.REPLY);
+  const body = fallback?.getChild("body");
+  if (!body) return undefined;
+  return { start: Number(body.attrs.start ?? 0), end: Number(body.attrs.end ?? 0) };
+};
+
+const readReply = (el: Element, quote?: string): ReplyRef | undefined => {
+  const reply = el.getChild("reply", NS.REPLY);
+  if (!reply?.attrs.id) return undefined;
+  return {
+    id: reply.attrs.id,
+    ...(reply.attrs.to ? { to: reply.attrs.to } : {}),
+    ...(quote ? { quote } : {}),
+  };
+};
+
+const readServerId = (el: Element, conversationId: string, type: MessageType) => {
+  // Na sala vale o id que a SALA carimbou; na conversa direta, o do meu servidor.
+  const by = type === "groupchat" ? conversationId : undefined;
+  return el.getChildren("stanza-id", NS.SID).find((s) => !by || s.attrs.by === by)?.attrs.id;
+};
+
+const resolveDirection = (el: Element, type: MessageType, ctx: ParseContext): Direction => {
+  const from = el.attrs.from ?? ctx.me;
+  if (type === "groupchat") return resourceOf(from) === ctx.nickIn?.(bareJid(from)) ? "out" : "in";
+  return isSameBare(from, ctx.me) ? "out" : "in";
+};
+
+const resolveConversation = (el: Element, type: MessageType, direction: Direction) => {
+  const from = el.attrs.from ?? "";
+  if (type === "groupchat" || direction === "in") return bareJid(from);
+  return bareJid(el.attrs.to ?? from);
+};
+
+interface Envelope {
+  /** Elementos que podem trazer o `<delay>` (o próprio e o `<forwarded>` do carbon/MAM). */
+  delayFrom: Array<Element | undefined>;
+  serverId?: string;
+  queryId?: string;
+}
+
+const readChatMessage = async (
+  el: Element,
+  ctx: ParseContext,
+  envelope: Envelope,
+): Promise<IncomingStanza> => {
+  const body = el.getChildText("body") ?? "";
+  const type = readType(el);
+  const direction = resolveDirection(el, type, ctx);
+  const conversationId = resolveConversation(el, type, direction);
+  const decoded = await decodeIncomingBody(body, readFallbackRange(el));
+  const from = el.attrs.from ?? ctx.me;
+  const replyTo = readReply(el, decoded.quote);
+  const serverId = envelope.serverId ?? readServerId(el, conversationId, type);
+
+  const message: ChatMessage = {
+    id:
+      el.attrs.id ?? el.getChild("origin-id", NS.SID)?.attrs.id ?? serverId ?? crypto.randomUUID(),
+    ...(serverId ? { serverId } : {}),
+    conversationId,
+    from,
+    ...(type === "groupchat" ? { senderName: resourceOf(from) } : {}),
+    direction,
+    type,
+    timestamp: readDelay(...envelope.delayFrom, el) ?? (ctx.now ?? Date.now)(),
+    content: decoded.content,
+    encrypted: decoded.encrypted,
+    ...(replyTo ? { replyTo } : {}),
+  };
+  return { kind: "message", message, ...(envelope.queryId ? { queryId: envelope.queryId } : {}) };
+};
+
+type StanzaReader = (
+  el: Element,
+  ctx: ParseContext,
+) => Promise<IncomingStanza | undefined> | IncomingStanza | undefined;
+
+const readError: StanzaReader = (el) => {
+  if (el.attrs.type !== "error") return undefined;
+  const condition =
+    el
+      .getChild("error")
+      ?.getChildElements()
+      .find((c) => c.getNS() === NS.STANZAS)?.name ?? "undefined-condition";
+  return { kind: "error", id: el.attrs.id, from: el.attrs.from, condition };
+};
+
+const readForwardedMessage = (wrapper: Element | undefined) => {
+  const forwarded = wrapper?.getChild("forwarded", NS.FORWARD);
+  return {
+    forwarded,
+    inner: forwarded?.getChild("message", NS.CLIENT) ?? forwarded?.getChild("message"),
+  };
+};
+
+const readCarbon: StanzaReader = (el, ctx) => {
+  const wrapper = el.getChild("sent", NS.CARBONS) ?? el.getChild("received", NS.CARBONS);
+  if (!wrapper) return undefined;
+  // Carbon só vale vindo da minha própria conta; de outro remetente é tentativa de falsificação.
+  if (!isSameBare(el.attrs.from ?? ctx.me, ctx.me)) return { kind: "ignored" };
+  const { forwarded, inner } = readForwardedMessage(wrapper);
+  if (!inner?.getChild("body")) return { kind: "ignored" };
+  return readChatMessage(inner, ctx, { delayFrom: [forwarded] });
+};
+
+const readArchived: StanzaReader = (el, ctx) => {
+  const result = el.getChild("result", NS.MAM);
+  if (!result) return undefined;
+  const { forwarded, inner } = readForwardedMessage(result);
+  if (!inner?.getChild("body")) return { kind: "ignored" };
+  return readChatMessage(inner, ctx, {
+    delayFrom: [forwarded],
+    ...(result.attrs.id ? { serverId: result.attrs.id } : {}),
+    ...(result.attrs.queryid ? { queryId: result.attrs.queryid } : {}),
+  });
+};
+
+const readAlert: StanzaReader = (el, ctx) => {
+  if (el.attrs.type !== "headline") return undefined;
+  const text = el.getChildText("body") ?? "";
+  if (!text) return { kind: "ignored" };
+  const subject = el.getChildText("subject") ?? undefined;
+  return {
+    kind: "alert",
+    alert: {
+      ...(el.attrs.id ? { id: el.attrs.id } : {}),
+      from: el.attrs.from ?? "",
+      ...(subject ? { subject } : {}),
+      text,
+      timestamp: readDelay(el) ?? (ctx.now ?? Date.now)(),
+    },
+  };
+};
+
+const readBody: StanzaReader = (el, ctx) => {
+  if (!el.getChild("body")) return undefined;
+  return readChatMessage(el, ctx, { delayFrom: [] });
+};
+
+const readChatState: StanzaReader = (el) => {
+  const state = CHAT_STATES.find((s) => el.getChild(s, NS.CHAT_STATES));
+  if (!state) return undefined;
+  return { kind: "chatState", from: bareJid(el.attrs.from ?? ""), state };
+};
+
+const readMarker: StanzaReader = (el) => {
+  const marker = MARKERS.find((m) => el.getChild(m, NS.CHAT_MARKERS)?.attrs.id);
+  if (!marker) return undefined;
+  return {
+    kind: "marker",
+    from: bareJid(el.attrs.from ?? ""),
+    id: el.getChild(marker, NS.CHAT_MARKERS)?.attrs.id ?? "",
+    marker,
+  };
+};
+
+const STANZA_READERS: readonly StanzaReader[] = [
+  readError,
+  readCarbon,
+  readArchived,
+  readAlert,
+  readBody,
+  readChatState,
+  readMarker,
+];
+
+export const parseIncomingMessage = async (
+  el: Element,
+  ctx: ParseContext,
+): Promise<IncomingStanza> => {
+  for (const read of STANZA_READERS) {
+    const result = await read(el, ctx);
+    if (result) return result;
+  }
+  return { kind: "ignored" };
+};
