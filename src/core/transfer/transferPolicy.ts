@@ -3,10 +3,10 @@ import { detectClientFamily, type ClientFamily } from "@core/encryption/encrypti
 import type { ResourcePresence } from "@core/chat/contacts";
 
 /**
- * Todo arquivo entra sem perguntar. O teto existe porque o IBB monta o arquivo inteiro na
- * memória antes de gravar: acima disso o app inteiro ficaria em risco.
+ * Todo arquivo entra sem perguntar. O recebido vai direto para o disco (pelo Rust), então o teto
+ * é só uma trava contra tamanho absurdo anunciado na oferta (1 TB).
  */
-export const AUTO_ACCEPT_MAX_BYTES = 2 * 1024 * 1024 * 1024;
+export const AUTO_ACCEPT_MAX_BYTES = 1024 ** 4;
 
 export const shouldAutoAccept = ({ size }: { size: number }) => size <= AUTO_ACCEPT_MAX_BYTES;
 
@@ -20,6 +20,11 @@ export const orderResourcesForFiles = (jid: string, resources: Record<string, Re
       ([, a], [, b]) => FAMILY_ORDER[detectClientFamily(a)] - FAMILY_ORDER[detectClientFamily(b)],
     )
     .map(([resource]) => `${jid}/${resource}`);
+
+/** Acima disso o caminho lento (IBB, uns poucos MB por minuto) pede confirmação antes. */
+export const SLOW_PATH_WARN_BYTES = 20 * 1024 * 1024;
+
+export const isSlowPathTooLarge = ({ size }: { size: number }) => size > SLOW_PATH_WARN_BYTES;
 
 const UNITS = ["B", "KB", "MB", "GB"] as const;
 const numberFormat = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });

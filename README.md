@@ -31,6 +31,35 @@ Mensageiro desktop (Windows e Linux) para o Openfire da empresa, compatível com
   usar o computador** (2 minutos por padrão, ajustável em Configurações, ou nunca), inclusive com o
   app minimizado.
 - Bandeja do sistema: fechar a janela não desconecta.
+- **Arquivos de qualquer tamanho** (testado o fluxo com 1 GB; pensado para 4 GB ou mais), sem
+  carregar o arquivo na memória: a página só vê caminho, nome, tamanho e progresso; ler, mandar e
+  gravar fica no Rust. Progresso com velocidade e tempo restante, cancelar dos dois lados.
+
+## Transferência de arquivo
+
+O servidor não tem HTTP Upload: o arquivo vai direto entre os computadores, e o contato precisa
+estar conectado. O caminho é escolhido sozinho, nesta ordem:
+
+1. **Rede local (Fagulha com Fagulha)**: quando o recurso do outro lado anuncia
+   `urn:fagulha:transfer:0`. Quem envia abre um servidor HTTP numa porta aleatória, só com os
+   arquivos da oferta e protegido por um token de uso único. Quem recebe testa as URLs (um IP por
+   interface), baixa em 4 pedaços paralelos de 8 MB com `Range` para
+   `Downloads/Fagulha/.parciais`, retoma do ponto em que parou (queda de rede ou app fechado) e
+   confere o sha256 antes de dar o nome final. Uma oferta pode ter vários arquivos.
+2. **SOCKS5 direto (XEP-0065, dentro do SI/XEP-0096)**: é o que o Spark usa. Quem envia escuta
+   numa porta aleatória em todas as interfaces.
+3. **SOCKS5 pelo proxy do Openfire** (`proxy.<domínio>`, porta 7777): quando os dois computadores
+   não se enxergam.
+4. **IBB (XEP-0047)**, o caminho lento: blocos de 4 KB dentro do XMPP. Arquivo acima de 20 MB
+   pede confirmação antes.
+
+Se a rede local não conectar, o Fagulha cai para o SOCKS5 pelo proxy e por fim o IBB, sem
+perguntar de novo a quem recebe. No Windows o firewall pode pedir permissão na primeira vez que o
+app abrir uma porta: é preciso permitir para a conexão direta funcionar (sem ela, vai pelo proxy).
+
+O cartão do arquivo mostra o caminho em uso (rede local, direto, pelo servidor ou caminho lento),
+a velocidade, o tempo restante e o botão de cancelar. Cancelar fecha o socket ou a sessão IBB e
+avisa o outro lado quando o protocolo permite.
 
 ## Rodando
 
@@ -71,7 +100,8 @@ src/core/        regras puras e testadas (protocolo do Dino, XMPP, cadeado, pres
 src/features/    telas e hooks por assunto (auth, chat, sidebar, stickers, presence, mass…)
 src/stores/      zustand
 src/components/  componentes de interface do projeto
-src-tauri/       casca Rust: ociosidade do sistema, cofre de senhas, bandeja
+src-tauri/       casca Rust: ociosidade do sistema, cofre de senhas, bandeja, transferência
+                 de arquivo (SOCKS5, HTTP da rede local, leitura e gravação aos pedaços)
 sidecar/         WhatsApp e Telegram em Go (processo separado, dados só locais)
 docs/            protocolo do sidecar e logo de referência
 ```

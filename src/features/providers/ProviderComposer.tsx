@@ -42,19 +42,19 @@ const sendAttachment = async (
   attachment: Attachment,
   extra: { caption?: string; replyToId?: string },
 ) => {
-  const mime = attachment.file.type || "application/octet-stream";
+  const mime = attachment.mime;
   const base = {
     chatId,
     kind: sendKindOf(mime),
     mime,
-    fileName: attachment.file.name || "imagem.png",
+    fileName: attachment.name || "imagem.png",
     ...extra,
   };
   if (attachment.path) return sendProviderMedia(provider, { ...base, path: attachment.path });
   return sendProviderBytes(provider, {
     ...base,
     name: base.fileName,
-    bytes: new Uint8Array(await attachment.file.arrayBuffer()),
+    bytes: new Uint8Array((await attachment.file?.arrayBuffer()) ?? new ArrayBuffer(0)),
   });
 };
 

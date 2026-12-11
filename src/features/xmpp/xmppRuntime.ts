@@ -14,6 +14,7 @@ import { useAvatarStore } from "@stores/useAvatarStore";
 import { usePresenceStore } from "@stores/usePresenceStore";
 import { createStoreSink } from "@features/xmpp/storeSink";
 import { platform } from "@lib/platform";
+import { transferBridge } from "@lib/transferNative";
 
 /** Bem abaixo dos 300 s em que o Openfire corta conexão sem tráfego. */
 const KEEPALIVE_MS = 60_000;
@@ -53,6 +54,14 @@ const syncRecentConversations = async (session: XmppSession) => {
   useChatStore.getState().addMessages([...last, ...recent], { fromHistory: true });
 };
 
+const withTransfers = (service: string) => {
+  const native = transferBridge.createNative(() => hostOf(service));
+  return {
+    ...(native ? { transferNative: native } : {}),
+    incomingFiles: transferBridge.createFileStore(),
+  };
+};
+
 const currentPresence = () => {
   const presence = resolvePresence({
     manual: usePresenceStore.getState().manual,
@@ -61,6 +70,15 @@ const currentPresence = () => {
   });
   usePresenceStore.getState().setPublished(presence);
   return presence;
+};
+
+/** Host do servidor XMPP: o Rust acha por ele o IP desta máquina que a rede da empresa alcança. */
+const hostOf = (service: string) => {
+  try {
+    return new URL(service).hostname;
+  } catch {
+    return undefined;
+  }
 };
 
 export const connectXmpp = async (account: XmppAccount & { nick: string }) => {
@@ -78,6 +96,7 @@ export const connectXmpp = async (account: XmppAccount & { nick: string }) => {
     lockOf: (id) => useChatStore.getState().lockOf(id),
     ...(useAvatarStore.getState().myHash ? { photoHash: useAvatarStore.getState().myHash } : {}),
     resourcesOf: (jid) => orderResourcesForFiles(jid, useChatStore.getState().presences[jid] ?? {}),
+    ...withTransfers(account.service),
   });
   runtime = { entity, session };
 
@@ -95,7 +114,11 @@ export const connectXmpp = async (account: XmppAccount & { nick: string }) => {
     useAccountStore.getState().setMe(connection.me);
     void session
       .start(currentPresence())
-      .then(() => syncRecentConversations(session))
+      .then(() => {
+        // Download do modo nativo que o app fechou no meio continua de onde parou.
+        void session.resumeDownloads().catch(() => undefined);
+        return syncRecentConversations(session);
+      })
       .catch((e: unknown) => console.error("[XMPP] início da sessão", e));
   });
   entity.on("error", (error) => console.error("[XMPP]", error));

@@ -15,7 +15,7 @@ const SENT_FOLDER: &str = "Enviados";
 const FALLBACK_NAME: &str = "arquivo";
 
 /// Nome que veio da rede não pode escapar da pasta: tira separador, `..` e caractere proibido no Windows.
-fn sanitize(name: &str) -> String {
+pub(crate) fn sanitize(name: &str) -> String {
     let cleaned: String = name
         .chars()
         .map(|c| if "/\\:*?\"<>|".contains(c) || c.is_control() { '_' } else { c })
@@ -28,7 +28,7 @@ fn sanitize(name: &str) -> String {
 }
 
 /// `foto.png`, `foto (1).png`, `foto (2).png`... sem sobrescrever o que já existe.
-fn unique_path(dir: &Path, name: &str) -> PathBuf {
+pub(crate) fn unique_path(dir: &Path, name: &str) -> PathBuf {
     let candidate = dir.join(name);
     if !candidate.exists() {
         return candidate;
@@ -40,6 +40,13 @@ fn unique_path(dir: &Path, name: &str) -> PathBuf {
         .map(|n| dir.join(format!("{stem} ({n}){ext}")))
         .find(|p| !p.exists())
         .unwrap_or(candidate)
+}
+
+/// `Downloads/Fagulha`, criada se faltar: onde fica todo arquivo recebido.
+pub(crate) fn fagulha_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = app.path().download_dir().map_err(|e| format!("erro ao achar a pasta Downloads: {e}"))?.join(FOLDER);
+    fs::create_dir_all(&dir).map_err(|e| format!("erro ao criar a pasta: {e}"))?;
+    Ok(dir)
 }
 
 fn file_name(request: &Request<'_>) -> String {

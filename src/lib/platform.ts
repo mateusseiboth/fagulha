@@ -15,25 +15,59 @@ const QUIT_EVENT = "fagulha://quit";
 const NOTIFICATION_CLICK_EVENT = "fagulha://notification-clicked";
 
 /**
- * Bytes do arquivo solto. O Rust só libera o caminho quando recebe o evento de soltar; se a página
- * pedir antes dele, tenta de novo um instante depois.
+ * Arquivo escolhido para enviar. Em memória (`file`: colado, ou no navegador) ou no disco (só
+ * caminho, nome e tamanho: os bytes ficam no disco e o Rust lê aos pedaços, nunca o arquivo
+ * inteiro na página).
  */
-/** Arquivo que existe no disco: o caminho vai junto para o envio registrar o original sem copiar. */
-export interface PickedFile {
-  file: File;
-  path?: string;
-}
+export type PickedFile =
+  | { file: File; path?: string }
+  | { path: string; name: string; size: number; mime: string; file?: undefined };
 
-const readDroppedFile = async (path: string): Promise<PickedFile | undefined> => {
-  const read = () => invoke<ArrayBuffer>("read_dropped_file", { path });
+/**
+ * Nome e tamanho do arquivo solto. O Rust só libera o caminho quando recebe o evento de soltar; se
+ * a página pedir antes dele, tenta de novo um instante depois.
+ */
+const statDroppedFile = async (path: string): Promise<PickedFile | undefined> => {
+  const stat = () => invoke<{ name: string; size: number }>("stat_dropped_file", { path });
   const retry = async () => {
     await new Promise((resolve) => setTimeout(resolve, 150));
-    return read().catch(() => undefined);
+    return stat().catch(() => undefined);
   };
-  const bytes = await read().catch(retry);
-  if (!bytes) return undefined;
-  const name = fileNameOf(path);
-  return { file: new File([bytes], name, { type: mimeByName(name) }), path };
+  const info = await stat().catch(retry);
+  if (!info) return undefined;
+  const name = info.name || fileNameOf(path);
+  return { path, name, size: info.size, mime: mimeByName(name) };
+};
+
+/** Nome, tamanho e tipo, venha de onde vier. */
+export const describePicked = (picked: PickedFile) =>
+  picked.file
+    ? {
+        name: picked.file.name,
+        size: picked.file.size,
+        mime: picked.file.type || "application/octet-stream",
+      }
+    : { name: picked.name, size: picked.size, mime: picked.mime };
+
+const READ_CHUNK = 1024 * 1024;
+
+/**
+ * Bytes inteiros do arquivo, para quem precisa dele na memória (figurinha, até 10 MB). Arquivo no
+ * disco é lido pelo Rust aos pedaços.
+ */
+export const readPickedFile = async (picked: PickedFile): Promise<File> => {
+  if (picked.file) return picked.file;
+  const parts: BlobPart[] = [];
+  for (let offset = 0; offset < picked.size; offset += READ_CHUNK) {
+    const chunk = await invoke<ArrayBuffer>("read_file_chunk", {
+      path: picked.path,
+      offset,
+      length: READ_CHUNK,
+    });
+    if (chunk.byteLength === 0) break;
+    parts.push(chunk);
+  }
+  return new File(parts, picked.name, { type: picked.mime });
 };
 
 /** O evento nativo dá a posição em pixels físicos; a página trabalha em pixels CSS. */
@@ -126,7 +160,7 @@ const createTauriPlatform = (): Platform => ({
   revealPath: (path) => invoke("reveal_file", { path }),
   pickFiles: async () => {
     const paths = await invoke<string[]>("pick_files");
-    return (await Promise.all(paths.map(readDroppedFile))).filter((f): f is PickedFile => !!f);
+    return (await Promise.all(paths.map(statDroppedFile))).filter((f): f is PickedFile => !!f);
   },
   openWith: (path) => invoke("open_with", { path }),
   onFileDrop: (handlers) => {
@@ -142,7 +176,7 @@ const createTauriPlatform = (): Platform => ({
           // Cada arquivo solto só pode ser lido uma vez: quem não é o destino nem lê.
           if (!mine()) return;
           const paths = "paths" in payload ? payload.paths : [];
-          void Promise.all(paths.map(readDroppedFile)).then((files) =>
+          void Promise.all(paths.map(statDroppedFile)).then((files) =>
             handlers.onDrop(files.filter((f): f is PickedFile => !!f)),
           );
         },

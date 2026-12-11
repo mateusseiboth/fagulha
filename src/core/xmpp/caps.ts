@@ -32,6 +32,10 @@ export const FAGULHA_DISCO: DiscoInfo = {
     "http://jabber.org/protocol/si",
     "http://jabber.org/protocol/si/profile/file-transfer",
     "http://jabber.org/protocol/ibb",
+    // SOCKS5 (XEP-0065): o Spark prefere, e é o caminho rápido com ele.
+    "http://jabber.org/protocol/bytestreams",
+    // Modo nativo Fagulha ↔ Fagulha (HTTP na rede local): só usado com quem anuncia também.
+    "urn:fagulha:transfer:0",
   ],
 };
 

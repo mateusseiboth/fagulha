@@ -16,20 +16,16 @@ export const AttachmentTray = ({ conversationId }: { conversationId: string }) =
           className="group relative flex w-28 shrink-0 flex-col items-center gap-1 rounded-xl bg-ink-800 p-2"
         >
           {a.previewUrl ? (
-            <img
-              src={a.previewUrl}
-              alt={a.file.name}
-              className="h-16 w-full rounded-lg object-cover"
-            />
+            <img src={a.previewUrl} alt={a.name} className="h-16 w-full rounded-lg object-cover" />
           ) : (
             <span className="flex h-16 w-full items-center justify-center rounded-lg bg-ink-750 text-ink-400">
               <FileText className="size-7" />
             </span>
           )}
           <p className="w-full truncate text-center text-[11px] text-ink-300">
-            {a.file.name || "imagem colada"}
+            {a.name || "imagem colada"}
           </p>
-          <p className="text-[10px] text-ink-500">{formatBytes(a.file.size)}</p>
+          <p className="text-[10px] text-ink-500">{formatBytes(a.size)}</p>
           <button
             onClick={() => remove(conversationId, a.id)}
             title="Tirar"

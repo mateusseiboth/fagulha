@@ -10,7 +10,15 @@ import type { ChatMessage } from "@core/xmpp/stanzas/message";
 import type { SessionSink } from "@core/xmpp/xmppSession";
 import { platform } from "@lib/platform";
 import { useChatStore } from "@stores/useChatStore";
-import { onFileOffer, onFileProgress, onFileReceived } from "@features/transfer/fileActions";
+import {
+  onFileFailed,
+  onFileMethod,
+  onFileOffer,
+  onFileProgress,
+  onFileReceived,
+  onFileResume,
+  onFileSaved,
+} from "@features/transfer/fileActions";
 import { onPhotoHash, prefetchAvatars } from "@features/avatars/avatarService";
 import { answerVacation } from "@features/settings/vacationResponder";
 
@@ -86,6 +94,10 @@ export const createStoreSink = (): SessionSink => {
     onFileOffer,
     onFileProgress,
     onFileReceived: (sid, bytes) => void onFileReceived(sid, bytes),
+    onFileSaved: (sid, path) => void onFileSaved(sid, path),
+    onFileFailed,
+    onFileMethod,
+    onFileResume,
     onDeliveryError: (id, from, condition) =>
       console.warn("[XMPP] entrega recusada", { id, from, condition }),
   };

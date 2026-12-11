@@ -3,9 +3,12 @@ mod credentials;
 mod downloads;
 mod dropped_files;
 mod file_access;
+mod http_transfer;
 mod notifications;
 mod open_with;
 mod idle;
+mod socks5;
+mod transfers;
 mod tray;
 
 use tauri::{DragDropEvent, Manager, WindowEvent};
@@ -55,7 +58,20 @@ pub fn run() {
             notifications::notify_message,
             downloads::save_download,
             downloads::write_temp_file,
-            dropped_files::read_dropped_file,
+            dropped_files::stat_dropped_file,
+            transfers::transfer_listen,
+            transfers::transfer_connect,
+            transfers::transfer_send,
+            transfers::transfer_receive,
+            transfers::transfer_cancel,
+            transfers::transfer_serve,
+            transfers::transfer_probe,
+            transfers::transfer_download,
+            transfers::transfer_pending,
+            transfers::read_file_chunk,
+            transfers::incoming_create,
+            transfers::incoming_append,
+            transfers::incoming_finish,
             dropped_files::pick_files,
             file_access::open_file,
             file_access::reveal_file,
@@ -69,6 +85,7 @@ pub fn run() {
             Ok(())
         })
         .manage(dropped_files::DroppedFiles::default())
+        .manage(transfers::Transfers::default())
         .on_window_event(|window, event| match event {
             // Fechar a janela só esconde: o chat continua conectado na bandeja, como o Spark e o Dino.
             WindowEvent::CloseRequested { api, .. } => {

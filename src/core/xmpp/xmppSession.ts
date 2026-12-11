@@ -31,6 +31,7 @@ import {
   type FileTransferConnection,
   type FileTransferSink,
 } from "@core/transfer/fileTransfers";
+import type { IncomingFileStore, TransferNative } from "@core/transfer/transferNative";
 import {
   buildChatState,
   buildDisplayedMarker,
@@ -97,6 +98,10 @@ export interface SessionOptions {
   photoHash?: string;
   /** JIDs completos dos recursos conectados do contato, do melhor para o pior. Arquivo vai para eles. */
   resourcesOf?: (jid: string) => readonly string[];
+  /** Rust: sockets e arquivos da transferência. Sem ele, arquivo só por IBB. */
+  transferNative?: TransferNative;
+  /** Onde o IBB recebido é gravado. Sem ele, junta na memória. */
+  incomingFiles?: IncomingFileStore;
   newId?: () => string;
   now?: () => number;
 }
@@ -180,6 +185,8 @@ export const createXmppSession = (options: SessionOptions) => {
     sink,
     resourcesOf: options.resourcesOf ?? (() => []),
     newId,
+    ...(options.transferNative ? { native: options.transferNative } : {}),
+    ...(options.incomingFiles ? { store: options.incomingFiles } : {}),
   });
 
   const parseContext = { me: connection.me, now, nickIn: (room: string) => roomNicks.get(room) };
@@ -513,6 +520,9 @@ export const createXmppSession = (options: SessionOptions) => {
     fetchPhoto,
     publishAvatar,
     sendFile: files.sendFile,
+    sendFiles: files.sendFiles,
+    cancelTransfer: files.cancelTransfer,
+    resumeDownloads: files.resumeDownloads,
     respondToOffer: files.respondToOffer,
   };
 };

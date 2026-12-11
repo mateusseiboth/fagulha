@@ -1,13 +1,16 @@
 /** Transferências de arquivo em andamento e concluídas nesta sessão (não vão para o histórico do servidor). */
 import { create } from "zustand";
+import type { TransferMethod } from "@core/transfer/streamMethods";
 
 export type TransferStatus =
   | "offered"
   | "waiting"
+  | "confirm"
   | "transferring"
   | "done"
   | "failed"
-  | "declined";
+  | "declined"
+  | "cancelled";
 
 export interface Transfer {
   id: string;
@@ -23,6 +26,12 @@ export interface Transfer {
   /** Onde ficou gravado (recebido). */
   path?: string;
   error?: string;
+  /** Por onde está indo: rede local (Fagulha), direto, pelo servidor ou caminho lento. */
+  method?: TransferMethod;
+  /** Bytes por segundo, média dos últimos segundos. */
+  speed?: number;
+  /** Segundos que faltam, pela velocidade atual. */
+  eta?: number;
 }
 
 interface TransferStore {

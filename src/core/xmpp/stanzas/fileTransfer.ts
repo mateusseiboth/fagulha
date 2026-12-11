@@ -1,7 +1,7 @@
 /**
  * Transferência de arquivo como o Dino custom e o Spark fazem neste servidor (sem HTTP Upload):
- * oferta SI (XEP-0096, perfil file-transfer) e o conteúdo por IBB (XEP-0047), em blocos base64
- * dentro de IQs.
+ * oferta SI (XEP-0096, perfil file-transfer) e o conteúdo por SOCKS5 Bytestreams (XEP-0065,
+ * `@core/xmpp/stanzas/bytestreams`) ou por IBB (XEP-0047), em blocos base64 dentro de IQs.
  */
 import { xml, type Element } from "@xmpp/xml";
 import { fromBase64, toBase64 } from "@core/encoding/base64";
@@ -27,7 +27,8 @@ export const buildSiOffer = ({
   name,
   size,
   mime,
-}: { id: string; to: string } & Omit<FileOffer, "from">) =>
+  methods = [IBB_NS],
+}: { id: string; to: string; methods?: readonly string[] } & Omit<FileOffer, "from">) =>
   xml(
     "iq",
     { type: "set", id, to },
@@ -44,7 +45,7 @@ export const buildSiOffer = ({
           xml(
             "field",
             { var: "stream-method", type: "list-single" },
-            xml("option", {}, xml("value", {}, IBB_NS)),
+            ...methods.map((method) => xml("option", {}, xml("value", {}, method))),
           ),
         ),
       ),
@@ -58,6 +59,12 @@ const offeredMethods = (si: Element) =>
     ?.getChildren("field")
     .filter((f) => f.attrs.var === "stream-method")
     .flatMap((f) => f.getChildren("option").map((o) => o.getChildText("value") ?? "")) ?? [];
+
+/** Métodos que a oferta lista, na ordem de quem ofereceu. */
+export const parseSiOfferMethods = (iq: Element) => {
+  const si = iq.getChild("si", SI_NS);
+  return si ? offeredMethods(si) : [];
+};
 
 export const parseSiOffer = (iq: Element): (FileOffer & { supportsIbb: boolean }) | undefined => {
   const si = iq.getChild("si", SI_NS);
@@ -73,7 +80,11 @@ export const parseSiOffer = (iq: Element): (FileOffer & { supportsIbb: boolean }
   };
 };
 
-export const buildSiAccept = () =>
+/**
+ * Aceite. Com mais de um método o Smack (Spark) monta um negociador tolerante: tenta o primeiro e,
+ * se falhar, aceita o seguinte. Por isso o aceite pode listar vários valores.
+ */
+export const buildSiAccept = (methods: readonly string[] = [IBB_NS]) =>
   xml(
     "si",
     { xmlns: SI_NS },
@@ -83,7 +94,11 @@ export const buildSiAccept = () =>
       xml(
         "x",
         { xmlns: DATA_FORMS_NS, type: "submit" },
-        xml("field", { var: "stream-method" }, xml("value", {}, IBB_NS)),
+        xml(
+          "field",
+          { var: "stream-method" },
+          ...methods.map((method) => xml("value", {}, method)),
+        ),
       ),
     ),
   );
@@ -96,6 +111,19 @@ export const parseSiAcceptedMethod = (iq: Element) =>
     ?.getChild("x", DATA_FORMS_NS)
     ?.getChild("field")
     ?.getChildText("value") ?? IBB_NS;
+
+/** Todos os métodos que o outro lado aceitou (o Spark responde com bytestreams E IBB). */
+export const parseSiAcceptedMethods = (iq: Element) => {
+  const values =
+    iq
+      .getChild("si", SI_NS)
+      ?.getChild("feature", FEATURE_NEG_NS)
+      ?.getChild("x", DATA_FORMS_NS)
+      ?.getChild("field")
+      ?.getChildren("value")
+      .map((v) => v.text().trim()) ?? [];
+  return values.length > 0 ? values : [IBB_NS];
+};
 
 export const buildIbbOpen = ({
   to,

@@ -1,14 +1,19 @@
 /**
- * Ações de arquivo: enviar (vira mensagem na conversa + transferência), responder oferta e
- * tratar o que chega. A store guarda o estado; a sessão faz o protocolo.
+ * Ações de arquivo: enviar (vira mensagem na conversa + transferência), responder oferta,
+ * cancelar, confirmar o caminho lento e tratar o que chega. A store guarda o estado; a sessão
+ * faz o protocolo; o Rust lê, grava e abre os sockets.
  */
 import type { FileContent } from "@core/chat/chatContent";
+import type { OutgoingFile } from "@core/transfer/fileTransfers";
 import { createProgressThrottle } from "@core/transfer/progressThrottle";
+import type { TransferMethod } from "@core/transfer/streamMethods";
 import { shouldAutoAccept, whereToKeepSent } from "@core/transfer/transferPolicy";
+import { createRateMeter } from "@core/transfer/transferRate";
 import { bareJid } from "@core/xmpp/jid";
 import type { ChatMessage } from "@core/xmpp/stanzas/message";
 import type { FileOffer } from "@core/xmpp/stanzas/fileTransfer";
 import { platform } from "@lib/platform";
+import { transferBridge } from "@lib/transferNative";
 import { useAccountStore } from "@stores/useAccountStore";
 import { useChatStore } from "@stores/useChatStore";
 import { isImageMime, toBlobUrl, useTransferStore } from "@stores/useTransferStore";
@@ -16,6 +21,12 @@ import { getSession } from "@features/xmpp/xmppRuntime";
 import { saveFileRecord, type FileRecord } from "@features/transfer/fileHistory";
 
 const transfers = () => useTransferStore.getState();
+
+/** Envio em andamento: cancelar aborta por aqui. */
+const controllers = new Map<string, AbortController>();
+/** Envio esperando a pessoa decidir sobre o caminho lento. */
+const confirmations = new Map<string, (ok: boolean) => void>();
+const progressReporters = new Map<string, (bytes: number) => void>();
 
 const fileMessage = (
   sid: string,
@@ -33,88 +44,188 @@ const fileMessage = (
   encrypted: false,
 });
 
-/** Onde fica o que eu enviei: o próprio original, ou um arquivo novo quando foi colado. */
+const isOpen = (id: string) => {
+  const status = transfers().transfers[id]?.status;
+  return status !== "cancelled" && status !== "done";
+};
+
+/** Progresso com velocidade e tempo restante, no máximo a cada 100 ms. */
+const reporterOf = (id: string) => {
+  const existing = progressReporters.get(id);
+  if (existing) return existing;
+  const total = transfers().transfers[id]?.size ?? 0;
+  const meter = createRateMeter({ total });
+  const reporter = createProgressThrottle({
+    total,
+    publish: (bytes) => {
+      if (!isOpen(id)) return;
+      const rate = meter(bytes);
+      transfers().update(id, {
+        status: "transferring",
+        progress: bytes,
+        speed: rate.bytesPerSecond,
+        ...(rate.etaSeconds === undefined ? {} : { eta: rate.etaSeconds }),
+      });
+    },
+  });
+  progressReporters.set(id, reporter);
+  return reporter;
+};
+
+const settle = (id: string) => {
+  controllers.delete(id);
+  confirmations.delete(id);
+  progressReporters.delete(id);
+};
+
+const previewUrlOf = (item: OutgoingItem, path: string | undefined) => {
+  if (!isImageMime(item.mime)) return undefined;
+  if (item.file) return URL.createObjectURL(item.file);
+  return path ? platform.fileUrl(path) : undefined;
+};
+
+export interface OutgoingItem {
+  name: string;
+  size: number;
+  mime: string;
+  path?: string;
+  file?: File;
+}
+
+/** Onde fica o que eu envio: o próprio original, ou um arquivo novo quando foi colado. */
 const SENT_LOCATION: Record<
   ReturnType<typeof whereToKeepSent>,
-  (item: { name: string; bytes: Uint8Array<ArrayBuffer>; path?: string }) => Promise<string>
+  (item: OutgoingItem & { name: string }) => Promise<string>
 > = {
   original: async (item) => item.path ?? "",
-  copy: (item) => platform.saveDownload(item.name, item.bytes, { sent: true }),
+  copy: async (item) =>
+    platform.saveDownload(
+      item.name,
+      new Uint8Array((await item.file?.arrayBuffer()) ?? new ArrayBuffer(0)),
+      { sent: true },
+    ),
 };
 
-const recordSent = async (
-  id: string,
-  conversationId: string,
-  item: { name: string; mime: string; bytes: Uint8Array<ArrayBuffer>; path?: string },
-) => {
-  const path = await SENT_LOCATION[whereToKeepSent(item)](item);
-  transfers().update(id, { path });
-  await saveFileRecord({
-    id,
-    conversationId,
-    direction: "out",
-    from: useAccountStore.getState().me ?? "",
-    name: item.name,
-    size: item.bytes.length,
-    mime: item.mime,
-    path,
-    timestamp: Date.now(),
+const askSlowPath = (id: string) =>
+  new Promise<boolean>((resolve) => {
+    transfers().update(id, { status: "confirm" });
+    confirmations.set(id, (ok) => {
+      confirmations.delete(id);
+      if (ok) transfers().update(id, { status: "transferring" });
+      resolve(ok);
+    });
   });
-};
 
-const sendOne = async (conversationId: string, { file, path }: { file: File; path?: string }) => {
-  const session = getSession();
-  const localId = crypto.randomUUID();
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const mime = file.type || "application/octet-stream";
-  const name =
-    file.name || `imagem-${new Date().toISOString().slice(0, 19).replaceAll(":", "-")}.png`;
+const defaultName = () =>
+  `imagem-${new Date().toISOString().slice(0, 19).replaceAll(":", "-")}.png`;
 
+/** Cartão e mensagem na hora; o colado vira arquivo em Enviados e ganha caminho. */
+const prepare = async (conversationId: string, item: OutgoingItem) => {
+  const id = crypto.randomUUID();
+  const name = item.name || defaultName();
   transfers().add({
-    id: localId,
+    id,
     direction: "out",
     peer: conversationId,
     name,
-    size: bytes.length,
-    mime,
+    size: item.size,
+    mime: item.mime,
     status: "waiting",
     progress: 0,
-    ...(isImageMime(mime) ? { url: toBlobUrl(bytes, mime) } : {}),
   });
   useChatStore
     .getState()
-    .addMessages([fileMessage(localId, conversationId, "out", { name, size: bytes.length, mime })]);
-
-  try {
-    if (!session) throw new Error("Sem conexão. O arquivo não foi enviado.");
-    await session.sendFile({
-      conversationId,
-      name,
-      mime,
-      bytes,
-      onProgress: createProgressThrottle({
-        total: bytes.length,
-        publish: (sent) => transfers().update(localId, { status: "transferring", progress: sent }),
-      }),
-    });
-    transfers().update(localId, { status: "done", progress: bytes.length });
-    await recordSent(localId, conversationId, { name, mime, bytes, ...(path ? { path } : {}) });
-  } catch (error) {
-    transfers().update(localId, { status: "failed", error: (error as Error).message });
-  }
+    .addMessages([
+      fileMessage(id, conversationId, "out", { name, size: item.size, mime: item.mime }),
+    ]);
+  const path = await SENT_LOCATION[whereToKeepSent(item)]({ ...item, name });
+  const url = previewUrlOf(item, path);
+  transfers().update(id, { path, ...(url ? { url } : {}) });
+  const controller = new AbortController();
+  controllers.set(id, controller);
+  const outgoing: OutgoingFile = {
+    id,
+    name,
+    mime: item.mime,
+    source: transferBridge.sourceOf({ ...item, path }),
+    onProgress: reporterOf(id),
+    onMethod: (method: TransferMethod) => transfers().update(id, { method }),
+    confirmSlowPath: () => askSlowPath(id),
+    signal: controller.signal,
+  };
+  return { id, name, path, item, outgoing };
 };
 
-export const sendFiles = (
-  conversationId: string,
-  items: ReadonlyArray<{ file: File; path?: string }>,
-) => Promise.all(items.map((item) => sendOne(conversationId, item)));
+const recordSent = (conversationId: string, sent: Awaited<ReturnType<typeof prepare>>) =>
+  saveFileRecord({
+    id: sent.id,
+    conversationId,
+    direction: "out",
+    from: useAccountStore.getState().me ?? "",
+    name: sent.name,
+    size: sent.item.size,
+    mime: sent.item.mime,
+    path: sent.path,
+    timestamp: Date.now(),
+  });
+
+const markFailed = (id: string, error: unknown) => {
+  settle(id);
+  if (!isOpen(id)) return;
+  transfers().update(id, { status: "failed", error: (error as Error).message });
+};
+
+export const sendFiles = async (conversationId: string, items: ReadonlyArray<OutgoingItem>) => {
+  const prepared = await Promise.all(items.map((item) => prepare(conversationId, item)));
+  const session = getSession();
+  if (!session) {
+    prepared.forEach((p) => markFailed(p.id, new Error("Sem conexão. O arquivo não foi enviado.")));
+    return;
+  }
+  const results = await session.sendFiles({
+    conversationId,
+    files: prepared.map((p) => p.outgoing),
+  });
+  await Promise.all(
+    results.map((result, i) => {
+      const sent = prepared[i] as Awaited<ReturnType<typeof prepare>>;
+      return result
+        .then(async () => {
+          settle(sent.id);
+          transfers().update(sent.id, { status: "done", progress: sent.item.size });
+          await recordSent(conversationId, sent);
+        })
+        .catch((error: unknown) => markFailed(sent.id, error));
+    }),
+  );
+};
+
+/** Caminho lento com arquivo grande: a pessoa decide no cartão. */
+export const confirmSlowPath = (id: string, ok: boolean) => confirmations.get(id)?.(ok);
+
+/** Quem envia aborta o próprio envio; quem recebe pede à sessão (que avisa o outro lado). */
+const CANCEL_BY_DIRECTION: Record<"in" | "out", (id: string) => void> = {
+  out: (id) => {
+    confirmations.get(id)?.(false);
+    controllers.get(id)?.abort();
+  },
+  in: (id) => void getSession()?.cancelTransfer(id),
+};
+
+export const cancelTransfer = (id: string) => {
+  const transfer = transfers().transfers[id];
+  if (!transfer) return;
+  CANCEL_BY_DIRECTION[transfer.direction](id);
+  settle(id);
+  transfers().update(id, { status: "cancelled" });
+};
 
 export const respondToOffer = (sid: string, accept: boolean) => {
   transfers().update(sid, { status: accept ? "transferring" : "declined" });
   getSession()?.respondToOffer(sid, accept);
 };
 
-export const onFileOffer = (offer: FileOffer) => {
+const addIncoming = (offer: FileOffer, status: "offered" | "transferring") => {
   transfers().add({
     id: offer.sid,
     direction: "in",
@@ -122,7 +233,7 @@ export const onFileOffer = (offer: FileOffer) => {
     name: offer.name,
     size: offer.size,
     mime: offer.mime,
-    status: "offered",
+    status,
     progress: 0,
   });
   useChatStore.getState().addMessages([
@@ -132,23 +243,54 @@ export const onFileOffer = (offer: FileOffer) => {
       mime: offer.mime,
     }),
   ]);
+};
+
+export const onFileOffer = (offer: FileOffer) => {
+  addIncoming(offer, "offered");
   respondToOffer(offer.sid, shouldAutoAccept({ size: offer.size }));
 };
 
-const incomingThrottles = new Map<string, (value: number) => void>();
+/** Download do modo nativo que voltou de onde parou (o app tinha fechado no meio). */
+export const onFileResume = (offer: FileOffer) => addIncoming(offer, "transferring");
 
-/** Um limitador por transferência recebida: o IBB avisa a cada bloco. */
-export const onFileProgress = (sid: string, received: number) => {
-  const throttle =
-    incomingThrottles.get(sid) ??
-    createProgressThrottle({
-      total: transfers().transfers[sid]?.size ?? received,
-      publish: (value) => transfers().update(sid, { status: "transferring", progress: value }),
-    });
-  incomingThrottles.set(sid, throttle);
-  throttle(received);
+export const onFileProgress = (sid: string, received: number) => reporterOf(sid)(received);
+
+export const onFileMethod = (sid: string, method: TransferMethod) =>
+  transfers().update(sid, { method });
+
+export const onFileFailed = (sid: string, message: string) => markFailed(sid, new Error(message));
+
+const recordReceived = (sid: string, path: string) => {
+  const transfer = transfers().transfers[sid];
+  if (!transfer) return;
+  return saveFileRecord({
+    id: sid,
+    conversationId: bareJid(transfer.peer),
+    direction: "in",
+    from: transfer.peer,
+    name: transfer.name,
+    size: transfer.size,
+    mime: transfer.mime,
+    path,
+    timestamp: Date.now(),
+  });
 };
 
+/** Gravado no disco pelo Rust (SOCKS5, modo nativo ou IBB aos pedaços). */
+export const onFileSaved = async (sid: string, path: string) => {
+  const transfer = transfers().transfers[sid];
+  if (!transfer) return;
+  settle(sid);
+  transfers().update(sid, {
+    status: "done",
+    progress: transfer.size,
+    path,
+    ...(isImageMime(transfer.mime) ? { url: platform.fileUrl(path) } : {}),
+  });
+  await recordReceived(sid, path);
+};
+
+/** Sem Rust (navegador): o IBB juntou na memória e o navegador baixa. */
 export const onFileReceived = async (sid: string, bytes: Uint8Array) => {
   const transfer = transfers().transfers[sid];
   if (!transfer) return;
@@ -159,20 +301,11 @@ export const onFileReceived = async (sid: string, bytes: Uint8Array) => {
   });
   try {
     const path = await platform.saveDownload(transfer.name, copy);
+    settle(sid);
     transfers().update(sid, { status: "done", path });
-    await saveFileRecord({
-      id: sid,
-      conversationId: bareJid(transfer.peer),
-      direction: "in",
-      from: transfer.peer,
-      name: transfer.name,
-      size: transfer.size,
-      mime: transfer.mime,
-      path,
-      timestamp: Date.now(),
-    });
+    await recordReceived(sid, path);
   } catch (error) {
-    transfers().update(sid, { status: "failed", error: (error as Error).message });
+    markFailed(sid, error);
   }
 };
 

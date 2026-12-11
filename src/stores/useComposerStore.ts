@@ -1,27 +1,43 @@
 /** Anexos esperando o Enter, por conversa (colados, arrastados ou escolhidos no clipe). */
 import { create } from "zustand";
+import { describePicked, platform, type PickedFile } from "@lib/platform";
 
 export interface Attachment {
   id: string;
-  file: File;
-  /** Caminho no disco (arrastado ou escolhido). Colado da área de transferência não tem. */
+  name: string;
+  size: number;
+  mime: string;
+  /** Colado da área de transferência (ou no navegador): os bytes estão na memória. */
+  file?: File;
+  /** Caminho no disco (arrastado ou escolhido): os bytes ficam lá. */
   path?: string;
   previewUrl?: string;
 }
 
 interface ComposerStore {
   attachments: Record<string, Attachment[]>;
-  addAttachments(conversationId: string, files: ReadonlyArray<{ file: File; path?: string }>): void;
+  addAttachments(conversationId: string, files: ReadonlyArray<PickedFile>): void;
   removeAttachment(conversationId: string, id: string): void;
   clearAttachments(conversationId: string): void;
 }
 
-const toAttachment = ({ file, path }: { file: File; path?: string }): Attachment => ({
-  id: crypto.randomUUID(),
-  file,
-  ...(path ? { path } : {}),
-  ...(file.type.startsWith("image/") ? { previewUrl: URL.createObjectURL(file) } : {}),
-});
+/** Prévia de imagem: do blob em memória ou do próprio arquivo no disco (sem ler os bytes). */
+const previewOf = (picked: PickedFile, mime: string) => {
+  if (!mime.startsWith("image/")) return undefined;
+  return picked.file ? URL.createObjectURL(picked.file) : platform.fileUrl(picked.path);
+};
+
+const toAttachment = (picked: PickedFile): Attachment => {
+  const info = describePicked(picked);
+  const previewUrl = previewOf(picked, info.mime);
+  return {
+    id: crypto.randomUUID(),
+    ...info,
+    ...(picked.file ? { file: picked.file } : {}),
+    ...(picked.path ? { path: picked.path } : {}),
+    ...(previewUrl ? { previewUrl } : {}),
+  };
+};
 
 export const useComposerStore = create<ComposerStore>()((set) => ({
   attachments: {},

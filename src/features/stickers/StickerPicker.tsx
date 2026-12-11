@@ -1,8 +1,9 @@
 import { ImagePlus, Plus, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState, type DragEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
+import { MAX_STICKER_BYTES } from "@core/stickers/stickerPolicy";
 import { DROP_ZONE_ATTRIBUTE } from "@core/transfer/dropZone";
 import { cn } from "@lib/cn";
-import { platform } from "@lib/platform";
+import { describePicked, platform, readPickedFile, type PickedFile } from "@lib/platform";
 import type { StoredSticker } from "@features/stickers/stickerLibrary";
 import { useStickers } from "@features/stickers/useStickers";
 
@@ -14,6 +15,17 @@ export const StickerPicker = ({ onPick }: { onPick: (sticker: StoredSticker) => 
   const { data: stickers = [], importStickers, removeSticker, isImporting } = useStickers();
   const fileRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
+
+  // Arquivo do disco só é lido se couber numa figurinha: soltar um arquivo de 4 GB aqui não trava.
+  const importPicked = useCallback(
+    async (picked: PickedFile[]) =>
+      importStickers(
+        await Promise.all(
+          picked.filter((p) => describePicked(p).size <= MAX_STICKER_BYTES).map(readPickedFile),
+        ),
+      ),
+    [importStickers],
+  );
 
   // Ctrl+V com uma imagem copiada adiciona direto na coleção.
   useEffect(() => {
@@ -35,9 +47,9 @@ export const StickerPicker = ({ onPick }: { onPick: (sticker: StoredSticker) => 
       platform.onFileDrop({
         zone: STICKER_ZONE,
         onHover: setDragging,
-        onDrop: (picked) => void importStickers(picked.map((p) => p.file)),
+        onDrop: (picked) => void importPicked(picked),
       }),
-    [importStickers],
+    [importPicked],
   );
 
   // Seletor do sistema (deixa digitar o caminho); no navegador cai no input do HTML.
@@ -45,7 +57,7 @@ export const StickerPicker = ({ onPick }: { onPick: (sticker: StoredSticker) => 
     const picked = platform.pickFiles();
     if (!picked) return fileRef.current?.click();
     const files = await picked.catch(() => []);
-    if (files.length > 0) await importStickers(files.map((p) => p.file));
+    if (files.length > 0) await importPicked(files);
   };
 
   const onDrop = (event: DragEvent) => {

@@ -7,11 +7,16 @@ import {
   Loader2,
   MoreVertical,
   TriangleAlert,
+  X,
 } from "lucide-react";
 import { useState, type MouseEvent } from "react";
 import type { FileContent } from "@core/chat/chatContent";
+import type { TransferMethod } from "@core/transfer/streamMethods";
 import { formatBytes } from "@core/transfer/transferPolicy";
+import { formatEta, formatSpeed } from "@core/transfer/transferRate";
+import { Button } from "@components/ui/Button";
 import { ContextMenu, type MenuItem } from "@components/ui/ContextMenu";
+import { cancelTransfer, confirmSlowPath } from "@features/transfer/fileActions";
 import { platform } from "@lib/platform";
 import { openInViewer } from "@features/viewer/viewerItems";
 import {
@@ -21,23 +26,68 @@ import {
   type TransferStatus,
 } from "@stores/useTransferStore";
 
+const METHOD_TEXT: Record<TransferMethod, string> = {
+  native: "rede local",
+  direct: "direto",
+  proxy: "pelo servidor",
+  ibb: "caminho lento",
+};
+
+/** "42% · 12 MB/s · faltam 2 min 5 s · direto" */
+const progressText = (t: Transfer) =>
+  [
+    `${Math.round((t.progress / Math.max(t.size, 1)) * 100)}%`,
+    t.speed ? formatSpeed(t.speed) : undefined,
+    t.eta === undefined ? undefined : `faltam ${formatEta(t.eta)}`,
+    t.method ? METHOD_TEXT[t.method] : undefined,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
 const STATUS_TEXT: Record<TransferStatus, (t: Transfer) => string> = {
   offered: () => "Recebendo",
   waiting: () => "Aguardando o contato aceitar",
-  transferring: (t) => `${Math.round((t.progress / Math.max(t.size, 1)) * 100)}%`,
+  confirm: (t) => formatBytes(t.size),
+  transferring: progressText,
   done: (t) => formatBytes(t.size),
   failed: (t) => t.error ?? "Falhou",
   declined: () => "Recusado",
+  cancelled: () => "Cancelado",
 };
 
 const STATUS_ICON: Record<TransferStatus, React.ReactNode> = {
   offered: <Loader2 className="size-5 animate-spin" />,
   waiting: <Loader2 className="size-5 animate-spin" />,
+  confirm: <TriangleAlert className="size-5 text-amber-300" />,
   transferring: <Loader2 className="size-5 animate-spin" />,
   done: <FileIcon className="size-5" />,
   failed: <TriangleAlert className="size-5 text-red-300" />,
   declined: <TriangleAlert className="size-5 text-red-300" />,
+  cancelled: <TriangleAlert className="size-5 text-ink-400" />,
 };
+
+const CANCELABLE: ReadonlySet<TransferStatus> = new Set([
+  "offered",
+  "waiting",
+  "confirm",
+  "transferring",
+]);
+
+/** Arquivo grande e só o caminho lento: a pessoa decide antes de começar. */
+const SlowPathPrompt = ({ t }: { t: Transfer }) =>
+  t.status === "confirm" ? (
+    <div className="mt-2 rounded-xl bg-black/20 p-2.5 text-xs">
+      <p>Conexão rápida indisponível. Pelo caminho lento este arquivo pode levar muito tempo.</p>
+      <div className="mt-2 flex gap-2">
+        <Button className="h-8 px-3 text-xs" onClick={() => confirmSlowPath(t.id, true)}>
+          Enviar assim mesmo
+        </Button>
+        <Button variant="subtle" className="h-8 px-3 text-xs" onClick={() => cancelTransfer(t.id)}>
+          Cancelar
+        </Button>
+      </div>
+    </div>
+  ) : null;
 
 const buildMenu = (t: Transfer): MenuItem[] => {
   const path = t.path;
@@ -135,7 +185,17 @@ export const FileCard = ({
           <p className="truncate text-xs opacity-75">{STATUS_TEXT[t.status](t)}</p>
           <Progress t={t} />
         </div>
-        {items.length > 0 ? (
+        {CANCELABLE.has(t.status) ? (
+          <button
+            onClick={() => cancelTransfer(t.id)}
+            title="Cancelar"
+            aria-label="Cancelar transferência"
+            className="flex size-8 items-center justify-center rounded-lg opacity-70 hover:bg-black/20 hover:opacity-100"
+          >
+            <X className="size-4" />
+          </button>
+        ) : null}
+        {items.length > 0 && !CANCELABLE.has(t.status) ? (
           <button
             onClick={(e) => setMenu({ x: e.clientX, y: e.clientY })}
             title="Opções"
@@ -145,6 +205,7 @@ export const FileCard = ({
           </button>
         ) : null}
       </div>
+      <SlowPathPrompt t={t} />
       {menu ? (
         <ContextMenu items={items} position={menu} onClose={() => setMenu(undefined)} />
       ) : null}

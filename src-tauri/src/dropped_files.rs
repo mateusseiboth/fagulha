@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use tauri::ipc::Response;
+use serde::Serialize;
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 
@@ -28,21 +28,33 @@ impl DroppedFiles {
     }
 }
 
-/// Lê o arquivo solto ou escolhido para ENVIAR. O original entra na lista de enviados: não se
-/// copia nada, o caminho dele é que fica registrado.
+#[derive(Serialize)]
+pub struct DroppedFile {
+    name: String,
+    size: u64,
+}
+
+/// Arquivo solto ou escolhido para ENVIAR: devolve só nome e tamanho, os bytes ficam no disco (o
+/// envio lê pelo Rust, aos pedaços). O original entra na lista de enviados: não se copia nada, o
+/// caminho dele é que fica registrado e pode ser lido pelo envio.
 #[tauri::command]
-pub fn read_dropped_file(
+pub fn stat_dropped_file(
     app: AppHandle,
     path: String,
     dropped: State<'_, DroppedFiles>,
     sent: State<'_, SentFiles>,
-) -> Result<Response, String> {
+) -> Result<DroppedFile, String> {
     if !dropped.take(&path) {
         return Err("Arquivo não permitido.".into());
     }
-    let bytes = std::fs::read(&path).map_err(|e| format!("erro ao ler o arquivo: {e}"))?;
-    remember_sent(&app, &sent, &PathBuf::from(&path));
-    Ok(Response::new(bytes))
+    let path = PathBuf::from(&path);
+    let meta = std::fs::metadata(&path).map_err(|e| format!("erro ao ler o arquivo: {e}"))?;
+    if !meta.is_file() {
+        return Err("Só dá para enviar arquivo, não pasta.".into());
+    }
+    remember_sent(&app, &sent, &path);
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    Ok(DroppedFile { name, size: meta.len() })
 }
 
 /// Seletor de arquivos do sistema (o do HTML não revela o caminho). Os escolhidos podem ser lidos.

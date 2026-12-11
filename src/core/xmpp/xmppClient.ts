@@ -63,6 +63,9 @@ export const createXmppClient = (account: XmppAccount) => {
     get me() {
       return bareJid(entity.jid?.toString() ?? `${account.username}@${account.domain}`);
     },
+    get fullJid() {
+      return entity.jid?.toString();
+    },
     send: (element) => entity.send(element),
     request: (element, timeoutMs) => entity.iqCaller.request(element, timeoutMs),
     onIqSet: (ns, name, handler) => entity.iqCallee.set(ns, name, ({ stanza }) => handler(stanza)),
