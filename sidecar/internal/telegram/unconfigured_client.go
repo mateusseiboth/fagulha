@@ -1,0 +1,75 @@
+package telegram
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+
+	"github.com/mateusseiboth/fagulha/sidecar/internal/chat"
+	"github.com/mateusseiboth/fagulha/sidecar/internal/domain"
+	"github.com/mateusseiboth/fagulha/sidecar/internal/protocol"
+)
+
+// unconfiguredClient stands in when TELEGRAM_API_ID/TELEGRAM_API_HASH are missing: the local history
+// still opens, and every network call tells the user what to configure.
+type unconfiguredClient struct {
+	db *sql.DB
+}
+
+func newUnconfiguredClient(db *sql.DB) *unconfiguredClient {
+	return &unconfiguredClient{db: db}
+}
+
+func missingConfiguration() error {
+	return fmt.Errorf("%w: %w", protocol.NewError(protocol.CodeAuthRequired,
+		"Configure o ID e o hash da API do Telegram, criados em my.telegram.org, e abra o app de novo."), ErrMissingAPIConfig)
+}
+
+func (u *unconfiguredClient) HasSession(context.Context) (bool, error) {
+	return false, missingConfiguration()
+}
+
+func (u *unconfiguredClient) Start(context.Context) error { return missingConfiguration() }
+
+func (u *unconfiguredClient) AuthStatus(context.Context) (*domain.Account, error) {
+	return nil, missingConfiguration()
+}
+
+func (u *unconfiguredClient) SendCode(context.Context, string) (string, error) {
+	return "", missingConfiguration()
+}
+
+func (u *unconfiguredClient) SignIn(context.Context, string, string, string) (*domain.Account, error) {
+	return nil, missingConfiguration()
+}
+
+func (u *unconfiguredClient) CheckPassword(context.Context, string) (*domain.Account, error) {
+	return nil, missingConfiguration()
+}
+
+func (u *unconfiguredClient) Logout(context.Context) error { return nil }
+
+func (u *unconfiguredClient) FetchDialogs(context.Context) ([]Dialog, error) {
+	return nil, missingConfiguration()
+}
+
+func (u *unconfiguredClient) FetchHistory(context.Context, string, string, int) ([]domain.Message, error) {
+	return nil, missingConfiguration()
+}
+
+func (u *unconfiguredClient) SendText(context.Context, chat.OutgoingText) (chat.SentMessage, error) {
+	return chat.SentMessage{}, missingConfiguration()
+}
+
+func (u *unconfiguredClient) MarkRead(context.Context, domain.Message) error {
+	return missingConfiguration()
+}
+
+func (u *unconfiguredClient) SetListener(Listener) {}
+
+func (u *unconfiguredClient) Close() error {
+	if err := u.db.Close(); err != nil {
+		return fmt.Errorf("erro ao fechar banco do Telegram: %w", err)
+	}
+	return nil
+}
