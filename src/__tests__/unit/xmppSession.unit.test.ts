@@ -227,3 +227,29 @@ describe("sendMulticast", () => {
     expect(aberto?.getChildText("body")).toBe("aviso geral");
   });
 });
+
+describe("atenção", () => {
+  test("para o Spark vai só o buzz, sem corpo", async () => {
+    const { session, sent } = makeSession({ clients: { "bia@q": ["spark"] } });
+    await session.sendMessage({
+      conversationId: "bia@q",
+      kind: "direct",
+      content: { kind: "event", event: "attention" },
+    });
+    expect(sent.at(-1)?.getChild("attention", "urn:xmpp:attention:0")).toBeDefined();
+    expect(sent.at(-1)?.getChild("body")).toBeUndefined();
+  });
+
+  test("para o Dino vai o corpo cifrado e o buzz junto", async () => {
+    const { session, sent } = makeSession({ clients: { "ana@q": ["dino"] } });
+    await session.sendMessage({
+      conversationId: "ana@q",
+      kind: "direct",
+      content: { kind: "event", event: "attention" },
+    });
+    expect(await decryptDinoText(sent.at(-1)?.getChildText("body") ?? "")).toBe(
+      "dinoevt:v2:attention",
+    );
+    expect(sent.at(-1)?.getChild("attention", "urn:xmpp:attention:0")).toBeDefined();
+  });
+});

@@ -29,7 +29,7 @@ export const ChatHeader = ({
   );
 
   return (
-    <header className="flex h-16 shrink-0 items-center gap-3 border-b border-ink-800 bg-ink-900/70 px-6 backdrop-blur-xl">
+    <header className="relative z-20 flex h-16 shrink-0 items-center gap-3 border-b border-ink-800 bg-ink-900/70 px-6 backdrop-blur-xl">
       <Avatar
         jid={conversationId}
         name={title}

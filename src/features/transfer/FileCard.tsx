@@ -1,0 +1,143 @@
+import {
+  AppWindow,
+  Copy,
+  Download,
+  File as FileIcon,
+  FolderOpen,
+  Loader2,
+  MoreVertical,
+  TriangleAlert,
+} from "lucide-react";
+import { useState, type MouseEvent } from "react";
+import type { FileContent } from "@core/chat/chatContent";
+import { formatBytes } from "@core/transfer/transferPolicy";
+import { ContextMenu, type MenuItem } from "@components/ui/ContextMenu";
+import { platform } from "@lib/platform";
+import {
+  isImageMime,
+  useTransferStore,
+  type Transfer,
+  type TransferStatus,
+} from "@stores/useTransferStore";
+
+const STATUS_TEXT: Record<TransferStatus, (t: Transfer) => string> = {
+  offered: () => "Recebendo",
+  waiting: () => "Aguardando o contato aceitar",
+  transferring: (t) => `${Math.round((t.progress / Math.max(t.size, 1)) * 100)}%`,
+  done: (t) => formatBytes(t.size),
+  failed: (t) => t.error ?? "Falhou",
+  declined: () => "Recusado",
+};
+
+const STATUS_ICON: Record<TransferStatus, React.ReactNode> = {
+  offered: <Loader2 className="size-5 animate-spin" />,
+  waiting: <Loader2 className="size-5 animate-spin" />,
+  transferring: <Loader2 className="size-5 animate-spin" />,
+  done: <FileIcon className="size-5" />,
+  failed: <TriangleAlert className="size-5 text-red-300" />,
+  declined: <TriangleAlert className="size-5 text-red-300" />,
+};
+
+const buildMenu = (t: Transfer): MenuItem[] => {
+  const path = t.path;
+  if (!path) return [];
+  return [
+    {
+      label: "Abrir",
+      icon: <FileIcon className="size-4" />,
+      onSelect: () => void platform.openPath(path),
+    },
+    {
+      label: "Abrir com…",
+      icon: <AppWindow className="size-4" />,
+      onSelect: () => void platform.openWith(path),
+    },
+    {
+      label: "Salvar como…",
+      icon: <Download className="size-4" />,
+      onSelect: () => void platform.saveAs(path, t.name),
+    },
+    {
+      label: "Abrir local do arquivo",
+      icon: <FolderOpen className="size-4" />,
+      onSelect: () => void platform.revealPath(path),
+    },
+    {
+      label: "Copiar caminho",
+      icon: <Copy className="size-4" />,
+      onSelect: () => void navigator.clipboard.writeText(path),
+    },
+  ];
+};
+
+const Progress = ({ t }: { t: Transfer }) =>
+  t.status === "transferring" ? (
+    <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-black/25">
+      <div
+        className="h-full rounded-full bg-ember-400 transition-[width]"
+        style={{ width: `${(t.progress / Math.max(t.size, 1)) * 100}%` }}
+      />
+    </div>
+  ) : null;
+
+export const FileCard = ({ file }: { file: FileContent }) => {
+  const transfer = useTransferStore((s) => s.transfers[file.transferId]);
+  const [menu, setMenu] = useState<{ x: number; y: number }>();
+  const t: Transfer = transfer ?? {
+    id: file.transferId,
+    direction: "in",
+    peer: "",
+    name: file.name,
+    size: file.size,
+    mime: file.mime,
+    status: "failed",
+    progress: 0,
+    error: "Arquivo de outra sessão",
+  };
+  const items = buildMenu(t);
+
+  const openMenu = (event: MouseEvent) => {
+    if (items.length === 0) return;
+    event.preventDefault();
+    setMenu({ x: event.clientX, y: event.clientY });
+  };
+
+  return (
+    <div
+      onContextMenu={openMenu}
+      onDoubleClick={() => t.path && void platform.openPath(t.path)}
+      className="group/file relative w-72"
+    >
+      {t.url && isImageMime(t.mime) ? (
+        <img
+          src={t.url}
+          alt={t.name}
+          className="mb-1.5 max-h-72 w-full rounded-xl object-cover"
+          draggable={false}
+        />
+      ) : null}
+      <div className="flex items-center gap-3">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-black/20">
+          {STATUS_ICON[t.status]}
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-medium">{t.name}</p>
+          <p className="truncate text-xs opacity-75">{STATUS_TEXT[t.status](t)}</p>
+          <Progress t={t} />
+        </div>
+        {items.length > 0 ? (
+          <button
+            onClick={(e) => setMenu({ x: e.clientX, y: e.clientY })}
+            title="Opções"
+            className="flex size-8 items-center justify-center rounded-lg opacity-70 hover:bg-black/20 hover:opacity-100"
+          >
+            <MoreVertical className="size-4" />
+          </button>
+        ) : null}
+      </div>
+      {menu ? (
+        <ContextMenu items={items} position={menu} onClose={() => setMenu(undefined)} />
+      ) : null}
+    </div>
+  );
+};

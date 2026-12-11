@@ -72,6 +72,14 @@ declare module "@xmpp/client" {
         name: string,
         handler: (ctx: { stanza: Element; element: Element }) => Element | object,
       ): void;
+      set(
+        xmlns: string,
+        name: string,
+        handler: (ctx: {
+          stanza: Element;
+          element: Element;
+        }) => Promise<Element | true> | Element | true,
+      ): void;
     };
     reconnect: { delay: number };
     saslFactory: { use(mechanism: new () => object): void };

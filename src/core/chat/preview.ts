@@ -1,5 +1,6 @@
 /** Textos de tela derivados do conteúdo: prévia de uma linha, rótulos de presença e erro de login. */
-import type { DinoEvent, MessageContent } from "@core/dino/dinoContent";
+import type { ChatContent } from "@core/chat/chatContent";
+import type { DinoEvent } from "@core/dino/dinoContent";
 import type { ContactShow } from "@core/xmpp/stanzas/presence";
 
 const EVENT_PREVIEW: Record<DinoEvent, string> = {
@@ -9,7 +10,7 @@ const EVENT_PREVIEW: Record<DinoEvent, string> = {
 };
 
 const PREVIEW_BY_KIND: {
-  [K in MessageContent["kind"]]: (c: Extract<MessageContent, { kind: K }>) => string;
+  [K in ChatContent["kind"]]: (c: Extract<ChatContent, { kind: K }>) => string;
 } = {
   text: (c) =>
     c.text
@@ -18,10 +19,11 @@ const PREVIEW_BY_KIND: {
       .trim(),
   sticker: () => "Figurinha",
   event: (c) => EVENT_PREVIEW[c.event],
+  file: (c) => `📎 ${c.name}`,
 };
 
-export const previewOf = (content: MessageContent) =>
-  (PREVIEW_BY_KIND[content.kind] as (c: MessageContent) => string)(content);
+export const previewOf = (content: ChatContent) =>
+  (PREVIEW_BY_KIND[content.kind] as (c: ChatContent) => string)(content);
 
 export const PRESENCE_LABEL: Record<ContactShow, string> = {
   chat: "Disponível para conversar",

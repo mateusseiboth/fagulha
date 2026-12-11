@@ -5,7 +5,8 @@
  * estado de chat, marcador. O primeiro que reconhece a stanza decide o que ela é.
  */
 import { xml, type Element } from "@xmpp/xml";
-import { decodeIncomingBody, type CharRange, type MessageContent } from "@core/dino/dinoContent";
+import type { ChatContent } from "@core/chat/chatContent";
+import { decodeIncomingBody, type CharRange } from "@core/dino/dinoContent";
 import { bareJid, isSameBare, resourceOf } from "@core/xmpp/jid";
 import { NS } from "@core/xmpp/namespaces";
 
@@ -28,7 +29,7 @@ export interface ChatMessage {
   direction: Direction;
   type: MessageType;
   timestamp: number;
-  content: MessageContent;
+  content: ChatContent;
   encrypted: boolean;
   replyTo?: ReplyRef;
 }
@@ -68,8 +69,11 @@ export interface OutgoingMessage {
   id: string;
   to: string;
   type: MessageType;
-  body: string;
+  /** Sem corpo só no buzz para quem não decifra (o Spark mostraria o texto do evento). */
+  body?: string;
   reply?: { to: string; id: string; fallbackLength: number };
+  /** XEP-0224, o "buzz" do Spark. */
+  attention?: boolean;
 }
 
 const buildReplyElements = (reply?: OutgoingMessage["reply"]) => {
@@ -84,11 +88,12 @@ const buildReplyElements = (reply?: OutgoingMessage["reply"]) => {
   ];
 };
 
-export const buildOutgoingMessage = ({ id, to, type, body, reply }: OutgoingMessage) =>
+export const buildOutgoingMessage = ({ id, to, type, body, reply, attention }: OutgoingMessage) =>
   xml(
     "message",
     { id, to, type },
-    xml("body", {}, body),
+    body === undefined ? undefined : xml("body", {}, body),
+    attention ? xml("attention", { xmlns: NS.ATTENTION }) : undefined,
     xml("origin-id", { xmlns: NS.SID, id }),
     xml("markable", { xmlns: NS.CHAT_MARKERS }),
     xml("request", { xmlns: NS.RECEIPTS }),
@@ -292,6 +297,19 @@ const readBody: StanzaReader = (el, ctx) => {
   return readChatMessage(el, ctx, { delayFrom: [] });
 };
 
+/** Buzz do Spark: sem corpo, só o elemento. Vira o mesmo `/attention` do Dino. */
+const readAttention: StanzaReader = async (el, ctx) => {
+  if (!el.getChild("attention", NS.ATTENTION)) return undefined;
+  const parsed = (await readChatMessage(el, ctx, { delayFrom: [] })) as Extract<
+    IncomingStanza,
+    { kind: "message" }
+  >;
+  return {
+    ...parsed,
+    message: { ...parsed.message, content: { kind: "event", event: "attention" } },
+  };
+};
+
 const readChatState: StanzaReader = (el) => {
   const state = CHAT_STATES.find((s) => el.getChild(s, NS.CHAT_STATES));
   if (!state) return undefined;
@@ -315,6 +333,7 @@ const STANZA_READERS: readonly StanzaReader[] = [
   readArchived,
   readAlert,
   readBody,
+  readAttention,
   readChatState,
   readMarker,
 ];

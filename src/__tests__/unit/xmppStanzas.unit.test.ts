@@ -25,7 +25,9 @@ describe("buildPresence", () => {
     );
     expect(el.getChild("show")).toBeUndefined();
     expect(el.getChildText("status")).toBe("No escritório");
-    expect(el.getChildText("priority")).toBe("10");
+    // Prioridade igual à do Dino: com prioridade maior, uma sessão do Fagulha (ou uma sessão
+    // fantasma esperando retomada) passava a receber sozinha o que era para todos os aparelhos.
+    expect(el.getChildText("priority")).toBe("0");
     expect(el.getChild("c", "http://jabber.org/protocol/caps")?.attrs).toMatchObject({
       node: "https://github.com/mateusseiboth/fagulha",
       ver: "abc",

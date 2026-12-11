@@ -4,6 +4,7 @@
  */
 import { describeLoginError } from "@core/chat/preview";
 import { resolvePresence } from "@core/presence/presencePolicy";
+import { orderResourcesForFiles } from "@core/transfer/transferPolicy";
 import { computeCapsVer, FAGULHA_DISCO } from "@core/xmpp/caps";
 import { createXmppClient, type XmppAccount } from "@core/xmpp/xmppClient";
 import { createXmppSession, type XmppSession } from "@core/xmpp/xmppSession";
@@ -11,6 +12,7 @@ import { useAccountStore, type ConnectionStatus } from "@stores/useAccountStore"
 import { useChatStore } from "@stores/useChatStore";
 import { usePresenceStore } from "@stores/usePresenceStore";
 import { createStoreSink } from "@features/xmpp/storeSink";
+import { platform } from "@lib/platform";
 
 type Runtime = { entity: ReturnType<typeof createXmppClient>["entity"]; session: XmppSession };
 
@@ -51,6 +53,7 @@ export const connectXmpp = async (account: XmppAccount & { nick: string }) => {
     capsVer: await computeCapsVer(FAGULHA_DISCO),
     clientsOf: (jid) => useChatStore.getState().clientsOf(jid),
     lockOf: (id) => useChatStore.getState().lockOf(id),
+    resourcesOf: (jid) => orderResourcesForFiles(jid, useChatStore.getState().presences[jid] ?? {}),
   });
   runtime = { entity, session };
 
@@ -91,3 +94,6 @@ export const disconnectXmpp = async () => {
   useAccountStore.getState().setStatus("offline");
   useChatStore.getState().reset();
 };
+
+// Sair do app fecha o stream de verdade: sem isso o Openfire guarda uma sessão fantasma.
+platform.onQuitRequested(disconnectXmpp);

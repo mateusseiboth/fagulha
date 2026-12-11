@@ -1,12 +1,13 @@
 import { Lock, Reply } from "lucide-react";
 import { memo } from "react";
 import { formatMessageTime } from "@core/chat/preview";
-import type { MessageContent } from "@core/dino/dinoContent";
+import type { ChatContent } from "@core/chat/chatContent";
 import type { ChatMessage } from "@core/xmpp/stanzas/message";
 import { Avatar } from "@components/ui/Avatar";
 import { cn } from "@lib/cn";
 import { useChatStore } from "@stores/useChatStore";
 import { StickerView } from "@features/stickers/StickerView";
+import { FileCard } from "@features/transfer/FileCard";
 import { RichText } from "@features/chat/RichText";
 import { displayNameOf } from "@features/xmpp/storeSink";
 
@@ -17,18 +18,20 @@ const EVENT_LABEL = {
 } as const;
 
 const CONTENT_VIEWS: {
-  [K in MessageContent["kind"]]: (c: Extract<MessageContent, { kind: K }>) => React.ReactNode;
+  [K in ChatContent["kind"]]: (c: Extract<ChatContent, { kind: K }>) => React.ReactNode;
 } = {
   text: (c) => <RichText text={c.text} />,
   sticker: (c) => <StickerView sticker={c.sticker} />,
   event: (c) => <span className="italic opacity-80">{EVENT_LABEL[c.event]}</span>,
+  file: (c) => <FileCard file={c} />,
 };
 
-const renderContent = (content: MessageContent) =>
-  (CONTENT_VIEWS[content.kind] as (c: MessageContent) => React.ReactNode)(content);
+const renderContent = (content: ChatContent) =>
+  (CONTENT_VIEWS[content.kind] as (c: ChatContent) => React.ReactNode)(content);
 
 /** Figurinha e evento não ganham bolha: aparecem soltos, como no Dino. */
-const isBare = (content: MessageContent) => content.kind !== "text";
+const BARE_KINDS = new Set<ChatContent["kind"]>(["sticker", "event"]);
+const isBare = (content: ChatContent) => BARE_KINDS.has(content.kind);
 
 const senderOf = (m: ChatMessage) =>
   m.type === "groupchat" ? (m.senderName ?? "") : displayNameOf(m.from);

@@ -28,6 +28,10 @@ export const FAGULHA_DISCO: DiscoInfo = {
     NS.IDLE,
     NS.VERSION,
     "urn:xmpp:ping",
+    // Transferência de arquivo do Dino custom e do Spark: sem anunciar, eles não oferecem.
+    "http://jabber.org/protocol/si",
+    "http://jabber.org/protocol/si/profile/file-transfer",
+    "http://jabber.org/protocol/ibb",
   ],
 };
 

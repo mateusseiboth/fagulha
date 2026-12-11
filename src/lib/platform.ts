@@ -4,12 +4,17 @@
  * A escolha é feita uma vez, pela factory, nunca com `if` espalhado pela UI.
  */
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow, UserAttentionType } from "@tauri-apps/api/window";
+import { save } from "@tauri-apps/plugin-dialog";
+import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
 import {
   isPermissionGranted,
   requestPermission,
   sendNotification,
 } from "@tauri-apps/plugin-notification";
+
+const QUIT_EVENT = "fagulha://quit";
 
 export interface Platform {
   readonly name: "tauri" | "browser";
@@ -20,6 +25,16 @@ export interface Platform {
   notify(title: string, body: string): Promise<void>;
   bringToFront(): Promise<void>;
   isFocused(): Promise<boolean>;
+  /** Chamado quando o usuário pede para sair (menu da bandeja). */
+  onQuitRequested(handler: () => Promise<void>): void;
+  /** Grava o arquivo recebido em Downloads/Fagulha e devolve o caminho. */
+  saveDownload(name: string, bytes: Uint8Array<ArrayBuffer>): Promise<string>;
+  openPath(path: string): Promise<void>;
+  revealPath(path: string): Promise<void>;
+  /** Seletor de aplicativos do sistema para abrir o arquivo. */
+  openWith(path: string): Promise<void>;
+  /** Pergunta onde salvar e grava uma cópia. `false` se o usuário cancelou. */
+  saveAs(path: string, name: string): Promise<boolean>;
 }
 
 const createTauriPlatform = (): Platform => ({
@@ -42,6 +57,24 @@ const createTauriPlatform = (): Platform => ({
     await window.requestUserAttention(UserAttentionType.Critical);
   },
   isFocused: () => getCurrentWindow().isFocused(),
+  onQuitRequested: (handler) =>
+    void listen(QUIT_EVENT, async () => {
+      await handler().catch(() => undefined);
+      await invoke("exit_app");
+    }),
+  saveDownload: (name, bytes) =>
+    invoke<string>("save_download", bytes, {
+      headers: { "x-file-name": encodeURIComponent(name) },
+    }),
+  openPath: (path) => openPath(path),
+  revealPath: (path) => revealItemInDir(path),
+  openWith: (path) => invoke("open_with", { path }),
+  saveAs: async (path, name) => {
+    const to = await save({ defaultPath: name });
+    if (!to) return false;
+    await invoke("copy_download", { from: path, to });
+    return true;
+  },
 });
 
 /** No navegador a ociosidade é a da aba: serve para desenvolver a tela, não para produção. */
@@ -64,6 +97,20 @@ const createBrowserPlatform = (): Platform => {
     },
     bringToFront: async () => window.focus(),
     isFocused: async () => document.hasFocus(),
+    onQuitRequested: (handler) => window.addEventListener("pagehide", () => void handler()),
+    saveDownload: async (name, bytes) => {
+      const link = Object.assign(document.createElement("a"), {
+        href: URL.createObjectURL(new Blob([bytes])),
+        download: name,
+      });
+      link.click();
+      URL.revokeObjectURL(link.href);
+      return name;
+    },
+    openPath: async () => {},
+    revealPath: async () => {},
+    openWith: async () => {},
+    saveAs: async () => false,
   };
 };
 

@@ -1,0 +1,42 @@
+/** Anexos esperando o Enter, por conversa (colados, arrastados ou escolhidos no clipe). */
+import { create } from "zustand";
+
+export interface Attachment {
+  id: string;
+  file: File;
+  previewUrl?: string;
+}
+
+interface ComposerStore {
+  attachments: Record<string, Attachment[]>;
+  addAttachments(conversationId: string, files: File[]): void;
+  removeAttachment(conversationId: string, id: string): void;
+  clearAttachments(conversationId: string): void;
+}
+
+const toAttachment = (file: File): Attachment => ({
+  id: crypto.randomUUID(),
+  file,
+  ...(file.type.startsWith("image/") ? { previewUrl: URL.createObjectURL(file) } : {}),
+});
+
+export const useComposerStore = create<ComposerStore>()((set) => ({
+  attachments: {},
+  addAttachments: (conversationId, files) =>
+    set((s) => ({
+      attachments: {
+        ...s.attachments,
+        [conversationId]: [...(s.attachments[conversationId] ?? []), ...files.map(toAttachment)],
+      },
+    })),
+  removeAttachment: (conversationId, id) =>
+    set((s) => ({
+      attachments: {
+        ...s.attachments,
+        [conversationId]: (s.attachments[conversationId] ?? []).filter((a) => a.id !== id),
+      },
+    })),
+  // O blob da prévia não é revogado aqui: a mesma imagem continua aparecendo na bolha enviada.
+  clearAttachments: (conversationId) =>
+    set((s) => ({ attachments: { ...s.attachments, [conversationId]: [] } })),
+}));

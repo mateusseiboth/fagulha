@@ -213,3 +213,25 @@ describe("parseIncomingMessage", () => {
     });
   });
 });
+
+describe("buzz do Spark (XEP-0224)", () => {
+  test("attention sem corpo vira o evento de atenção", async () => {
+    const el = parse(
+      `<message from="bia@q/Spark" id="bz"><attention xmlns="urn:xmpp:attention:0"/></message>`,
+    );
+    expect(await parseIncomingMessage(el, { me: EU })).toMatchObject({
+      kind: "message",
+      message: {
+        conversationId: "bia@q",
+        direction: "in",
+        content: { kind: "event", event: "attention" },
+      },
+    });
+  });
+
+  test("envio leva o elemento do Spark; sem corpo quando não há corpo", () => {
+    const el = buildOutgoingMessage({ id: "a1", to: "bia@q", type: "chat", attention: true });
+    expect(el.getChild("attention", "urn:xmpp:attention:0")).toBeDefined();
+    expect(el.getChild("body")).toBeUndefined();
+  });
+});

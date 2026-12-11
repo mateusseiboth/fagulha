@@ -22,7 +22,7 @@ export type IncomingPresence =
   | { kind: "error"; jid: string; condition: string }
   | { kind: "ignored" };
 
-const PRIORITY = 10;
+const PRIORITY = 0;
 const SHOWS = new Set<string>(["chat", "away", "xa", "dnd"]);
 const SUBSCRIPTION_TYPES = new Set(["subscribe", "subscribed", "unsubscribe", "unsubscribed"]);
 

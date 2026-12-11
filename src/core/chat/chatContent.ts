@@ -1,0 +1,15 @@
+/**
+ * O que uma mensagem da conversa mostra: o conteúdo do corpo (protocolo do Dino) ou um arquivo.
+ * Arquivo não viaja no corpo (vai por SI + IBB), por isso não faz parte de `MessageContent`.
+ */
+import type { MessageContent } from "@core/dino/dinoContent";
+
+export interface FileContent {
+  kind: "file";
+  transferId: string;
+  name: string;
+  size: number;
+  mime: string;
+}
+
+export type ChatContent = MessageContent | FileContent;

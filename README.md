@@ -45,10 +45,10 @@ bun run tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc   # Wind
 
 ## Servidor
 
-| Item | Valor padrão |
-|---|---|
+| Item     | Valor padrão              |
+| -------- | ------------------------- |
 | Endereço | `ws://192.0.2.20:7070/ws/` |
-| Domínio | `example.com` |
+| Domínio  | `example.com`  |
 
 Os dois podem ser trocados na tela de login, em **Servidor**.
 

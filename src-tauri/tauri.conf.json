@@ -18,7 +18,8 @@
         "height": 800,
         "minWidth": 880,
         "minHeight": 560,
-        "center": true
+        "center": true,
+        "dragDropEnabled": false
       }
     ],
     "security": {

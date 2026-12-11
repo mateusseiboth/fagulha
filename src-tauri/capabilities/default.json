@@ -12,6 +12,15 @@
     "core:window:allow-is-visible",
     "core:window:allow-is-focused",
     "notification:default",
-    "shell:default"
+    "shell:default",
+    "dialog:allow-save",
+    {
+      "identifier": "opener:allow-open-path",
+      "allow": [{ "path": "$DOWNLOAD/Fagulha/**" }]
+    },
+    {
+      "identifier": "opener:allow-reveal-item-in-dir",
+      "allow": [{ "path": "$DOWNLOAD/Fagulha/**" }]
+    }
   ]
 }

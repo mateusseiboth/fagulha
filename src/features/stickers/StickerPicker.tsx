@@ -14,6 +14,8 @@ export const StickerPicker = ({ onPick }: { onPick: (sticker: StoredSticker) => 
   // Ctrl+V com uma imagem copiada adiciona direto na coleção.
   useEffect(() => {
     const onPaste = (event: ClipboardEvent) => {
+      // Colar na caixa de texto é anexo da mensagem (o Composer trata e marca o evento).
+      if (event.defaultPrevented) return;
       const files = filesOf(event.clipboardData?.files);
       if (files.length === 0) return;
       event.preventDefault();
@@ -38,12 +40,14 @@ export const StickerPicker = ({ onPick }: { onPick: (sticker: StoredSticker) => 
       onDragLeave={() => setDragging(false)}
       onDrop={onDrop}
       className={cn(
-        "w-[340px] animate-pop-in rounded-2xl border border-ink-700 bg-ink-850 p-3 shadow-2xl shadow-black/50 transition-colors",
+        "rounded-xl border border-transparent transition-colors",
         dragging && "border-brand-400 bg-brand-500/10",
       )}
     >
       <div className="mb-2 flex items-center justify-between">
-        <p className="text-sm font-medium">Figurinhas</p>
+        <p className="text-[11px] font-medium tracking-wide text-ink-500 uppercase">
+          Minhas figurinhas
+        </p>
         <button
           onClick={() => fileRef.current?.click()}
           disabled={isImporting}

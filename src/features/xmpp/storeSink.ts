@@ -10,6 +10,7 @@ import type { SessionSink } from "@core/xmpp/xmppSession";
 import { platform } from "@lib/platform";
 import { useChatStore } from "@stores/useChatStore";
 import { useEffectsStore } from "@stores/useEffectsStore";
+import { onFileOffer, onFileProgress, onFileReceived } from "@features/transfer/fileActions";
 
 export const displayNameOf = (jid: string) => {
   const bare = bareJid(jid);
@@ -65,6 +66,9 @@ export const createStoreSink = (): SessionSink => {
     onPresence: (presence) => chat().applyPresence(presence),
     onRoster: (roster) => chat().setRoster(roster),
     onBookmarks: (bookmarks) => chat().setBookmarks(bookmarks),
+    onFileOffer,
+    onFileProgress,
+    onFileReceived: (sid, bytes) => void onFileReceived(sid, bytes),
     onDeliveryError: (id, from, condition) =>
       console.warn("[XMPP] entrega recusada", { id, from, condition }),
   };

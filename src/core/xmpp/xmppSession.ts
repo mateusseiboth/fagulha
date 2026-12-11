@@ -6,6 +6,7 @@
  * stanzas ficam nos módulos próprios; aqui só se compõe.
  */
 import type { Element } from "@xmpp/xml";
+import type { ChatContent } from "@core/chat/chatContent";
 import {
   encodeOutgoingBody,
   serializeDinoContent,
@@ -23,6 +24,11 @@ import { bareJid } from "@core/xmpp/jid";
 import { NS } from "@core/xmpp/namespaces";
 import { xml } from "@xmpp/xml";
 import { buildMamQuery, parseMamFin } from "@core/xmpp/stanzas/mam";
+import {
+  createFileTransfers,
+  type FileTransferConnection,
+  type FileTransferSink,
+} from "@core/transfer/fileTransfers";
 import {
   buildChatState,
   buildDisplayedMarker,
@@ -47,14 +53,16 @@ import {
 import { buildPresence, parsePresence, type IncomingPresence } from "@core/xmpp/stanzas/presence";
 import { buildRosterQuery, parseRoster, type RosterContact } from "@core/xmpp/stanzas/roster";
 
-export interface XmppConnection {
+export type { IqSetHandler } from "@core/transfer/fileTransfers";
+
+export interface XmppConnection extends FileTransferConnection {
   /** JID sem recurso da conta logada. */
   readonly me: string;
   send(element: Element): Promise<void>;
-  request(element: Element): Promise<Element>;
+  request(element: Element, timeoutMs?: number): Promise<Element>;
 }
 
-export interface SessionSink {
+export interface SessionSink extends FileTransferSink {
   onMessages(messages: ChatMessage[]): void;
   onAlert(alert: AlertMessage): void;
   onChatState(from: string, state: ChatState): void;
@@ -74,6 +82,8 @@ export interface SessionOptions {
   /** Clientes conhecidos de cada contato (pela presença). Decide o cadeado automático. */
   clientsOf: (jid: string) => readonly ClientFamily[];
   lockOf: (conversationId: string) => LockSetting;
+  /** JIDs completos dos recursos conectados do contato, do melhor para o pior. Arquivo vai para eles. */
+  resourcesOf?: (jid: string) => readonly string[];
   newId?: () => string;
   now?: () => number;
 }
@@ -100,15 +110,20 @@ const HISTORY_TARGET: Record<ConversationKind, (id: string) => { with?: string; 
 
 /** Texto que vai citado na resposta. Figurinha e evento não repetem o conteúdo (seria o base64 inteiro). */
 const QUOTE_BY_KIND: {
-  [K in MessageContent["kind"]]: (c: Extract<MessageContent, { kind: K }>) => string;
+  [K in ChatContent["kind"]]: (c: Extract<ChatContent, { kind: K }>) => string;
 } = {
   text: (c) => c.text,
   sticker: () => "[figurinha]",
   event: () => "[efeito]",
+  // O Dino cita arquivo pelo nome.
+  file: (c) => c.name,
 };
 
-const quoteOf = (content: MessageContent) =>
-  (QUOTE_BY_KIND[content.kind] as (c: MessageContent) => string)(content);
+const quoteOf = (content: ChatContent) =>
+  (QUOTE_BY_KIND[content.kind] as (c: ChatContent) => string)(content);
+
+const isAttention = (content: MessageContent) =>
+  content.kind === "event" && content.event === "attention";
 
 /** Na sala vale o id que a sala carimbou; na conversa direta, o id da stanza. */
 const replyIdOf = (message: ChatMessage) =>
@@ -120,6 +135,12 @@ export const createXmppSession = (options: SessionOptions) => {
   const now = options.now ?? Date.now;
   const roomNicks = new Map<string, string>();
   const historyCollectors = new Map<string, ChatMessage[]>();
+  const files = createFileTransfers({
+    connection,
+    sink,
+    resourcesOf: options.resourcesOf ?? (() => []),
+    newId,
+  });
 
   const parseContext = { me: connection.me, now, nickIn: (room: string) => roomNicks.get(room) };
 
@@ -206,13 +227,16 @@ export const createXmppSession = (options: SessionOptions) => {
     const reply = buildReply(request.replyTo);
     const plain = (reply?.fallback ?? "") + serializeDinoContent(request.content);
     const body = await encodeOutgoingBody({ kind: "text", text: plain }, { encrypt });
+    const attention = isAttention(request.content);
 
     await connection.send(
       buildOutgoingMessage({
         id,
         to: request.conversationId,
         type,
-        body,
+        // Buzz para quem não decifra (Spark) vai sem corpo: ele mostraria o texto do evento.
+        ...(attention && !encrypt ? {} : { body }),
+        attention,
         ...(reply
           ? {
               reply: {
@@ -302,6 +326,8 @@ export const createXmppSession = (options: SessionOptions) => {
     joinRoom,
     sendChatState,
     markDisplayed,
+    sendFile: files.sendFile,
+    respondToOffer: files.respondToOffer,
   };
 };
 

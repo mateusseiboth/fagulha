@@ -29,5 +29,7 @@ export const NS = {
   PUBSUB_OWNER: "http://jabber.org/protocol/pubsub#owner",
   STANZAS: "urn:ietf:params:xml:ns:xmpp-stanzas",
   HINTS: "urn:xmpp:hints",
+  /** XEP-0224: o "buzz" do Spark. */
+  ATTENTION: "urn:xmpp:attention:0",
   VCARD: "vcard-temp",
 } as const;

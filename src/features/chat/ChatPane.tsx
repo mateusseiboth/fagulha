@@ -1,4 +1,7 @@
+import { Upload } from "lucide-react";
+import { useRef, useState, type DragEvent } from "react";
 import { Logo } from "@components/ui/Logo";
+import { useComposerStore } from "@stores/useComposerStore";
 import { useChatStore } from "@stores/useChatStore";
 import { ChatHeader } from "@features/chat/ChatHeader";
 import { Composer } from "@features/chat/Composer";
@@ -14,14 +17,62 @@ const EmptyChat = () => (
   </div>
 );
 
+const hasFiles = (event: DragEvent) => event.dataTransfer.types.includes("Files");
+
+/** Soltar arquivo em qualquer ponto da conversa: vai para a bandeja de anexos. */
+const useFileDrop = (conversationId: string | undefined) => {
+  const [dragging, setDragging] = useState(false);
+  const depth = useRef(0);
+  const addAttachments = useComposerStore((s) => s.addAttachments);
+
+  const handlers = {
+    onDragEnter: (event: DragEvent) => {
+      if (!hasFiles(event)) return;
+      depth.current += 1;
+      setDragging(true);
+    },
+    onDragOver: (event: DragEvent) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "copy";
+    },
+    onDragLeave: () => {
+      depth.current = Math.max(0, depth.current - 1);
+      if (depth.current === 0) setDragging(false);
+    },
+    onDrop: (event: DragEvent) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      depth.current = 0;
+      setDragging(false);
+      if (conversationId) addAttachments(conversationId, [...event.dataTransfer.files]);
+    },
+  };
+  return { dragging, handlers };
+};
+
+const DropOverlay = () => (
+  <div className="pointer-events-none absolute inset-3 z-40 flex animate-fade-in flex-col items-center justify-center gap-3 rounded-3xl border-2 border-dashed border-brand-400/70 bg-ink-950/80 backdrop-blur-sm">
+    <span className="flex size-16 items-center justify-center rounded-2xl bg-brand-500/15 text-brand-300">
+      <Upload className="size-8" />
+    </span>
+    <p className="text-base font-medium">Solte para anexar</p>
+  </div>
+);
+
 export const ChatPane = () => {
   const activeId = useChatStore((s) => s.activeId);
   const kind = useChatStore((s) => (s.activeId ? s.conversations[s.activeId]?.kind : undefined));
+  const { dragging, handlers } = useFileDrop(activeId);
 
   if (!activeId || !kind) return <EmptyChat />;
 
   return (
-    <section className="flex min-w-0 flex-1 flex-col bg-[radial-gradient(ellipse_at_top,rgba(255,90,10,0.05),transparent_55%)]">
+    <section
+      {...handlers}
+      className="relative flex min-w-0 flex-1 flex-col bg-[radial-gradient(ellipse_at_top,rgba(255,90,10,0.05),transparent_55%)]"
+    >
+      {dragging ? <DropOverlay /> : null}
       <ChatHeader conversationId={activeId} kind={kind} />
       <MessageList key={`lista-${activeId}`} conversationId={activeId} kind={kind} />
       <Composer key={`composer-${activeId}`} conversationId={activeId} kind={kind} />
