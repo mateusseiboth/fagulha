@@ -32,6 +32,8 @@ export interface ChatMessage {
   content: ChatContent;
   encrypted: boolean;
   replyTo?: ReplyRef;
+  /** Cópia (XEP-0280) do que outro aparelho meu mandou ou recebeu. */
+  carbon?: boolean;
 }
 
 export interface AlertMessage {
@@ -197,6 +199,7 @@ interface Envelope {
   delayFrom: Array<Element | undefined>;
   serverId?: string;
   queryId?: string;
+  carbon?: boolean;
 }
 
 const readChatMessage = async (
@@ -226,6 +229,7 @@ const readChatMessage = async (
     content: decoded.content,
     encrypted: decoded.encrypted,
     ...(replyTo ? { replyTo } : {}),
+    ...(envelope.carbon ? { carbon: true } : {}),
   };
   return { kind: "message", message, ...(envelope.queryId ? { queryId: envelope.queryId } : {}) };
 };
@@ -260,7 +264,7 @@ const readCarbon: StanzaReader = (el, ctx) => {
   if (!isSameBare(el.attrs.from ?? ctx.me, ctx.me)) return { kind: "ignored" };
   const { forwarded, inner } = readForwardedMessage(wrapper);
   if (!inner?.getChild("body")) return { kind: "ignored" };
-  return readChatMessage(inner, ctx, { delayFrom: [forwarded] });
+  return readChatMessage(inner, ctx, { delayFrom: [forwarded], carbon: true });
 };
 
 const readArchived: StanzaReader = (el, ctx) => {

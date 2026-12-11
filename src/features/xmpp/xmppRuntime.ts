@@ -10,6 +10,7 @@ import { createXmppClient, type XmppAccount } from "@core/xmpp/xmppClient";
 import { createXmppSession, type XmppSession } from "@core/xmpp/xmppSession";
 import { useAccountStore, type ConnectionStatus } from "@stores/useAccountStore";
 import { useChatStore } from "@stores/useChatStore";
+import { useAvatarStore } from "@stores/useAvatarStore";
 import { usePresenceStore } from "@stores/usePresenceStore";
 import { createStoreSink } from "@features/xmpp/storeSink";
 import { platform } from "@lib/platform";
@@ -53,6 +54,7 @@ export const connectXmpp = async (account: XmppAccount & { nick: string }) => {
     capsVer: await computeCapsVer(FAGULHA_DISCO),
     clientsOf: (jid) => useChatStore.getState().clientsOf(jid),
     lockOf: (id) => useChatStore.getState().lockOf(id),
+    ...(useAvatarStore.getState().myHash ? { photoHash: useAvatarStore.getState().myHash } : {}),
     resourcesOf: (jid) => orderResourcesForFiles(jid, useChatStore.getState().presences[jid] ?? {}),
   });
   runtime = { entity, session };

@@ -16,6 +16,7 @@ export type IncomingPresence =
       status?: string;
       capsNode?: string;
       idleSince?: string;
+      photoHash?: string;
     }
   | { kind: "occupant"; room: string; nick: string; jid?: string; show: ContactShow }
   | { kind: "subscribe" | "subscribed" | "unsubscribe" | "unsubscribed"; jid: string }
@@ -29,7 +30,10 @@ const SUBSCRIPTION_TYPES = new Set(["subscribe", "subscribed", "unsubscribe", "u
 /** `online` é a ausência de `<show>` no protocolo. */
 const buildShow = (show: PresenceShow) => (show === "online" ? undefined : xml("show", {}, show));
 
-export const buildPresence = (presence: ResolvedPresence, { capsVer }: { capsVer: string }) =>
+export const buildPresence = (
+  presence: ResolvedPresence,
+  { capsVer, photoHash }: { capsVer: string; photoHash?: string },
+) =>
   xml(
     "presence",
     {},
@@ -38,6 +42,8 @@ export const buildPresence = (presence: ResolvedPresence, { capsVer }: { capsVer
     xml("priority", {}, String(PRIORITY)),
     xml("c", { xmlns: NS.CAPS, hash: "sha-1", node: FAGULHA_CAPS_NODE, ver: capsVer }),
     presence.idleSince ? xml("idle", { xmlns: NS.IDLE, since: presence.idleSince }) : undefined,
+    // XEP-0153: é por este hash que o Spark e o Dino sabem que a foto mudou.
+    photoHash ? xml("x", { xmlns: NS.VCARD_UPDATE }, xml("photo", {}, photoHash)) : undefined,
   );
 
 export const buildUnavailable = () => xml("presence", { type: "unavailable" });
@@ -97,6 +103,7 @@ const readContact: PresenceReader = (el) => {
     ...optional("status", el.getChildText("status")),
     ...optional("capsNode", el.getChild("c", NS.CAPS)?.attrs.node),
     ...optional("idleSince", el.getChild("idle", NS.IDLE)?.attrs.since),
+    ...optional("photoHash", el.getChild("x", NS.VCARD_UPDATE)?.getChildText("photo")),
   };
 };
 

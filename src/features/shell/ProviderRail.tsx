@@ -1,6 +1,7 @@
-import { Megaphone, MessageCircle, Send, Smartphone } from "lucide-react";
+import { Megaphone, MessageCircle, Send, Settings, Smartphone } from "lucide-react";
 import { Logo } from "@components/ui/Logo";
 import { cn } from "@lib/cn";
+import { useSettingsStore } from "@stores/useSettingsStore";
 import { useUiStore, type Provider } from "@stores/useUiStore";
 import { PresenceMenu } from "@features/presence/PresenceMenu";
 
@@ -14,6 +15,7 @@ export const ProviderRail = () => {
   const provider = useUiStore((s) => s.provider);
   const setProvider = useUiStore((s) => s.setProvider);
   const openMassMessage = useUiStore((s) => s.openMassMessage);
+  const openSettings = useSettingsStore((s) => s.openSettings);
 
   return (
     <nav className="flex w-[68px] shrink-0 flex-col items-center gap-2 border-r border-ink-800 bg-ink-950 py-4">
@@ -46,7 +48,14 @@ export const ProviderRail = () => {
       >
         <Megaphone className="size-5" />
       </button>
-      <div className="mt-auto">
+      <div className="mt-auto flex flex-col items-center gap-3">
+        <button
+          title="Configurações"
+          onClick={openSettings}
+          className="flex size-11 items-center justify-center rounded-2xl text-ink-400 transition-colors hover:bg-ink-800 hover:text-ink-100"
+        >
+          <Settings className="size-5" />
+        </button>
         <PresenceMenu />
       </div>
     </nav>

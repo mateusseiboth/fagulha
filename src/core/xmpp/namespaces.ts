@@ -32,4 +32,5 @@ export const NS = {
   /** XEP-0224: o "buzz" do Spark. */
   ATTENTION: "urn:xmpp:attention:0",
   VCARD: "vcard-temp",
+  VCARD_UPDATE: "vcard-temp:x:update",
 } as const;

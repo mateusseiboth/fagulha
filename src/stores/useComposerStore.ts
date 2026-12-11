@@ -40,3 +40,9 @@ export const useComposerStore = create<ComposerStore>()((set) => ({
   clearAttachments: (conversationId) =>
     set((s) => ({ attachments: { ...s.attachments, [conversationId]: [] } })),
 }));
+
+/** Constante: um `[]` novo a cada leitura faria o React re-renderizar sem parar. */
+const NO_ATTACHMENTS: Attachment[] = [];
+
+export const useAttachments = (conversationId: string) =>
+  useComposerStore((s) => s.attachments[conversationId] ?? NO_ATTACHMENTS);

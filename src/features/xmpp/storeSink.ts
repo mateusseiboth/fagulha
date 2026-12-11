@@ -11,6 +11,8 @@ import { platform } from "@lib/platform";
 import { useChatStore } from "@stores/useChatStore";
 import { useEffectsStore } from "@stores/useEffectsStore";
 import { onFileOffer, onFileProgress, onFileReceived } from "@features/transfer/fileActions";
+import { onPhotoHash, prefetchAvatars } from "@features/avatars/avatarService";
+import { answerVacation } from "@features/settings/vacationResponder";
 
 export const displayNameOf = (jid: string) => {
   const bare = bareJid(jid);
@@ -55,6 +57,7 @@ export const createStoreSink = (): SessionSink => {
     onMessages: (messages) => {
       chat().addMessages(messages);
       reactToEvents(messages);
+      answerVacation(messages);
       void notifyIncoming(messages);
     },
     onAlert: (alert) => {
@@ -63,8 +66,14 @@ export const createStoreSink = (): SessionSink => {
     },
     onChatState: (from, state) => chat().setChatState(from, state),
     onMarker: () => {},
-    onPresence: (presence) => chat().applyPresence(presence),
-    onRoster: (roster) => chat().setRoster(roster),
+    onPresence: (presence) => {
+      chat().applyPresence(presence);
+      if (presence.kind === "presence") void onPhotoHash(presence.jid, presence.photoHash);
+    },
+    onRoster: (roster) => {
+      chat().setRoster(roster);
+      void prefetchAvatars(roster.map((c) => c.jid));
+    },
     onBookmarks: (bookmarks) => chat().setBookmarks(bookmarks),
     onFileOffer,
     onFileProgress,

@@ -8,6 +8,7 @@ import { PresenceDot } from "@components/ui/PresenceDot";
 import { cn } from "@lib/cn";
 import { useAccountStore } from "@stores/useAccountStore";
 import { usePresenceStore } from "@stores/usePresenceStore";
+import { useSettingsStore } from "@stores/useSettingsStore";
 import { useLogout } from "@features/auth/useXmppLogin";
 
 const CHOICES: PresenceShow[] = ["online", "away", "dnd", "xa"];
@@ -21,6 +22,7 @@ export const PresenceMenu = () => {
   const published = usePresenceStore((s) => s.published);
   const setManual = usePresenceStore((s) => s.setManual);
   const logout = useLogout();
+  const openSettings = useSettingsStore((s) => s.openSettings);
   const [status, setStatus] = useState(manual.status ?? "");
 
   useEffect(() => {
@@ -84,6 +86,15 @@ export const PresenceMenu = () => {
             Disponível vira ausente depois de 2 minutos sem usar o computador.
           </p>
           <div className="my-2 h-px bg-ink-750" />
+          <button
+            onClick={() => {
+              setOpen(false);
+              openSettings();
+            }}
+            className="w-full rounded-xl px-3 py-2 text-left text-sm hover:bg-ink-750"
+          >
+            Configurações
+          </button>
           <button
             onClick={() => logout.mutate({ forget: true })}
             className="w-full rounded-xl px-3 py-2 text-left text-sm text-red-300 hover:bg-red-500/10"

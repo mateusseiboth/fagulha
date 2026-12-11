@@ -52,6 +52,12 @@ import {
 } from "@core/xmpp/stanzas/muc";
 import { buildPresence, parsePresence, type IncomingPresence } from "@core/xmpp/stanzas/presence";
 import { buildRosterQuery, parseRoster, type RosterContact } from "@core/xmpp/stanzas/roster";
+import {
+  buildVcardQuery,
+  buildVcardWithPhoto,
+  parseVcardPhoto,
+  type VcardPhoto,
+} from "@core/xmpp/stanzas/vcard";
 
 export type { IqSetHandler } from "@core/transfer/fileTransfers";
 
@@ -82,6 +88,8 @@ export interface SessionOptions {
   /** Clientes conhecidos de cada contato (pela presença). Decide o cadeado automático. */
   clientsOf: (jid: string) => readonly ClientFamily[];
   lockOf: (conversationId: string) => LockSetting;
+  /** Hash (SHA-1) da minha foto, publicado na presença. */
+  photoHash?: string;
   /** JIDs completos dos recursos conectados do contato, do melhor para o pior. Arquivo vai para eles. */
   resourcesOf?: (jid: string) => readonly string[];
   newId?: () => string;
@@ -196,8 +204,26 @@ export const createXmppSession = (options: SessionOptions) => {
     await Promise.all(bookmarks.filter((b) => b.autojoin).map((b) => joinRoom(b.room, b.nick)));
   };
 
-  const publishPresence = (presence: ResolvedPresence) =>
-    connection.send(buildPresence(presence, { capsVer: options.capsVer }));
+  let lastPresence: ResolvedPresence | undefined;
+  let photoHash: string | undefined = options.photoHash;
+
+  const publishPresence = (presence: ResolvedPresence) => {
+    lastPresence = presence;
+    return connection.send(
+      buildPresence(presence, { capsVer: options.capsVer, ...(photoHash ? { photoHash } : {}) }),
+    );
+  };
+
+  const fetchPhoto = async (jid: string) =>
+    parseVcardPhoto(await connection.request(buildVcardQuery(jid)));
+
+  /** Grava a foto no MEU vCard (mantendo os outros campos) e avisa os contatos pelo hash na presença. */
+  const publishAvatar = async (photo: VcardPhoto, hash: string) => {
+    const current = await connection.request(buildVcardQuery()).catch(() => undefined);
+    await connection.request(buildVcardWithPhoto(current, photo));
+    photoHash = hash;
+    if (lastPresence) await publishPresence(lastPresence);
+  };
 
   const start = async (presence: ResolvedPresence) => {
     await enableCarbons().catch(() => undefined);
@@ -326,6 +352,8 @@ export const createXmppSession = (options: SessionOptions) => {
     joinRoom,
     sendChatState,
     markDisplayed,
+    fetchPhoto,
+    publishAvatar,
     sendFile: files.sendFile,
     respondToOffer: files.respondToOffer,
   };

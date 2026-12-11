@@ -253,3 +253,28 @@ describe("atenção", () => {
     expect(sent.at(-1)?.getChild("attention", "urn:xmpp:attention:0")).toBeDefined();
   });
 });
+
+describe("foto de perfil", () => {
+  test("grava no meu vCard mantendo o nome e republica a presença com o hash novo", async () => {
+    const { connection, requests, sent } = makeConnection(async (el) =>
+      el.attrs.type === "get" && el.getChild("vCard", "vcard-temp")
+        ? parse(`<iq type="result"><vCard xmlns="vcard-temp"><FN>Marcos</FN></vCard></iq>`)
+        : undefined,
+    );
+    const { session } = makeSession({ connection });
+    await session.start({ show: "online", auto: false });
+    await session.publishAvatar({ mime: "image/png", data: "iVBORw0KGgo=" }, "hash-novo");
+
+    const gravado = requests.find(
+      (r) => r.attrs.type === "set" && r.getChild("vCard", "vcard-temp"),
+    );
+    expect(gravado?.getChild("vCard", "vcard-temp")?.getChildText("FN")).toBe("Marcos");
+    expect(
+      sent
+        .filter((el) => el.is("presence") && !el.attrs.to)
+        .at(-1)
+        ?.getChild("x", "vcard-temp:x:update")
+        ?.getChildText("photo"),
+    ).toBe("hash-novo");
+  });
+});

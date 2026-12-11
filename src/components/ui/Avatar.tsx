@@ -2,6 +2,7 @@ import { avatarColorOf, initialsOf } from "@core/chat/avatar";
 import type { ContactShow } from "@core/xmpp/stanzas/presence";
 import { cn } from "@lib/cn";
 import { PresenceDot } from "@components/ui/PresenceDot";
+import { useAvatarUrl } from "@stores/useAvatarStore";
 
 const SIZES = { sm: "size-8 text-xs", md: "size-10 text-sm", lg: "size-12 text-base" } as const;
 
@@ -19,18 +20,45 @@ export const Avatar = ({
   group?: boolean;
 }) => (
   <div className="relative shrink-0">
+    <AvatarFace jid={jid} name={name} size={size} group={group} />
+    {show ? (
+      <PresenceDot show={show} className="absolute -right-0.5 -bottom-0.5 ring-2 ring-ink-900" />
+    ) : null}
+  </div>
+);
+
+const AvatarFace = ({
+  jid,
+  name,
+  size,
+  group,
+}: {
+  jid: string;
+  name: string;
+  size: keyof typeof SIZES;
+  group?: boolean;
+}) => {
+  const url = useAvatarUrl(jid);
+  const shape = group ? "rounded-xl" : "rounded-full";
+  if (url)
+    return (
+      <img
+        src={url}
+        alt={name}
+        className={cn("object-cover shadow-inner", shape, SIZES[size])}
+        draggable={false}
+      />
+    );
+  return (
     <div
       className={cn(
         "flex items-center justify-center bg-gradient-to-br font-semibold text-white shadow-inner",
-        group ? "rounded-xl" : "rounded-full",
+        shape,
         SIZES[size],
         avatarColorOf(jid),
       )}
     >
       {initialsOf(name)}
     </div>
-    {show ? (
-      <PresenceDot show={show} className="absolute -right-0.5 -bottom-0.5 ring-2 ring-ink-900" />
-    ) : null}
-  </div>
-);
+  );
+};

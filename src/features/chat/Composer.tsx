@@ -17,7 +17,7 @@ import { formatBytes } from "@core/transfer/transferPolicy";
 import { IconButton } from "@components/ui/Button";
 import { cn } from "@lib/cn";
 import { useChatStore } from "@stores/useChatStore";
-import { useComposerStore } from "@stores/useComposerStore";
+import { useAttachments, useComposerStore } from "@stores/useComposerStore";
 import { ExpressionPicker } from "@features/emoji/ExpressionPicker";
 import type { StoredSticker } from "@features/stickers/stickerLibrary";
 import { sendFiles } from "@features/transfer/fileActions";
@@ -68,7 +68,7 @@ const useTypingNotifier = (conversationId: string, kind: ConversationKind) => {
 };
 
 const AttachmentTray = ({ conversationId }: { conversationId: string }) => {
-  const files = useComposerStore((s) => s.attachments[conversationId] ?? []);
+  const files = useAttachments(conversationId);
   const remove = useComposerStore((s) => s.removeAttachment);
   if (files.length === 0) return null;
 
@@ -121,7 +121,7 @@ export const Composer = ({
   const fileRef = useRef<HTMLInputElement>(null);
   const replyTo = useChatStore((s) => s.replyTo);
   const setReplyTo = useChatStore((s) => s.setReplyTo);
-  const attachments = useComposerStore((s) => s.attachments[conversationId] ?? []);
+  const attachments = useAttachments(conversationId);
   const addAttachments = useComposerStore((s) => s.addAttachments);
   const clearAttachments = useComposerStore((s) => s.clearAttachments);
   const send = useSendMessage();

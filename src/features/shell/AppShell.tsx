@@ -5,6 +5,7 @@ import { AlertBanner } from "@features/alerts/AlertBanner";
 import { ChatPane } from "@features/chat/ChatPane";
 import { EffectsOverlay } from "@features/effects/EffectsOverlay";
 import { MassMessageDialog } from "@features/mass/MassMessageDialog";
+import { SettingsDialog } from "@features/settings/SettingsDialog";
 import { usePresenceAutomation } from "@features/presence/usePresenceAutomation";
 import { ExternalProviderPane } from "@features/shell/ExternalProviderPane";
 import { ProviderRail } from "@features/shell/ProviderRail";
@@ -33,6 +34,7 @@ export const AppShell = () => {
       <AlertBanner />
       <EffectsOverlay />
       <MassMessageDialog />
+      <SettingsDialog />
     </div>
   );
 };

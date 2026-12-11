@@ -88,15 +88,13 @@ export const onFileOffer = (offer: FileOffer) => {
     status: "offered",
     progress: 0,
   });
-  useChatStore
-    .getState()
-    .addMessages([
-      fileMessage(offer.sid, offer.from, "in", {
-        name: offer.name,
-        size: offer.size,
-        mime: offer.mime,
-      }),
-    ]);
+  useChatStore.getState().addMessages([
+    fileMessage(offer.sid, offer.from, "in", {
+      name: offer.name,
+      size: offer.size,
+      mime: offer.mime,
+    }),
+  ]);
   respondToOffer(offer.sid, shouldAutoAccept({ size: offer.size }));
 };
 
