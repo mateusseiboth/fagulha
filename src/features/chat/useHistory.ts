@@ -15,10 +15,17 @@ export const useHistory = (conversationId: string | undefined, kind: Conversatio
     queryFn: async ({ pageParam }) => {
       const session = getSession();
       if (!session || !conversationId) return { complete: true, first: undefined };
-      const page = await session.loadHistory({
+      const known = new Set(
+        (useChatStore.getState().messages[conversationId] ?? []).flatMap((m) => [
+          m.id,
+          m.serverId ?? m.id,
+        ]),
+      );
+      const page = await session.loadOlder({
         conversationId,
         kind,
         ...(pageParam ? { before: pageParam } : {}),
+        isKnown: (m) => known.has(m.id),
       });
       useChatStore.getState().addMessages(page.messages, { fromHistory: true });
       useChatStore.getState().setHistoryComplete(conversationId, page.complete);

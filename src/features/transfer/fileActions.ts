@@ -12,6 +12,7 @@ import { useAccountStore } from "@stores/useAccountStore";
 import { useChatStore } from "@stores/useChatStore";
 import { isImageMime, toBlobUrl, useTransferStore } from "@stores/useTransferStore";
 import { getSession } from "@features/xmpp/xmppRuntime";
+import { saveFileRecord, type FileRecord } from "@features/transfer/fileHistory";
 
 const transfers = () => useTransferStore.getState();
 
@@ -30,6 +31,29 @@ const fileMessage = (
   content: { kind: "file", transferId: sid, ...file },
   encrypted: false,
 });
+
+/** Cópia do que eu mandei em Downloads/Fagulha/Enviados: a galeria e o visualizador abrem dela depois. */
+const keepSentCopy = async (
+  id: string,
+  conversationId: string,
+  name: string,
+  mime: string,
+  bytes: Uint8Array<ArrayBuffer>,
+) => {
+  const path = await platform.saveDownload(name, bytes, { sent: true });
+  transfers().update(id, { path });
+  await saveFileRecord({
+    id,
+    conversationId,
+    direction: "out",
+    from: useAccountStore.getState().me ?? "",
+    name,
+    size: bytes.length,
+    mime,
+    path,
+    timestamp: Date.now(),
+  });
+};
 
 const sendOne = async (conversationId: string, file: File) => {
   const session = getSession();
@@ -64,6 +88,7 @@ const sendOne = async (conversationId: string, file: File) => {
       onProgress: (sent) => transfers().update(localId, { status: "transferring", progress: sent }),
     });
     transfers().update(localId, { status: "done", progress: bytes.length });
+    await keepSentCopy(localId, conversationId, name, mime, bytes);
   } catch (error) {
     transfers().update(localId, { status: "failed", error: (error as Error).message });
   }
@@ -112,7 +137,46 @@ export const onFileReceived = async (sid: string, bytes: Uint8Array) => {
   try {
     const path = await platform.saveDownload(transfer.name, copy);
     transfers().update(sid, { status: "done", path });
+    await saveFileRecord({
+      id: sid,
+      conversationId: bareJid(transfer.peer),
+      direction: "in",
+      from: transfer.peer,
+      name: transfer.name,
+      size: transfer.size,
+      mime: transfer.mime,
+      path,
+      timestamp: Date.now(),
+    });
   } catch (error) {
     transfers().update(sid, { status: "failed", error: (error as Error).message });
   }
+};
+
+/** Arquivos de sessões anteriores voltam para a conversa e para a galeria. */
+export const restoreFileRecords = (records: readonly FileRecord[]) => {
+  records
+    .filter((r) => !transfers().transfers[r.id])
+    .forEach((r) =>
+      transfers().add({
+        id: r.id,
+        direction: r.direction,
+        peer: r.from,
+        name: r.name,
+        size: r.size,
+        mime: r.mime,
+        status: "done",
+        progress: r.size,
+        path: r.path,
+        ...(isImageMime(r.mime) ? { url: platform.fileUrl(r.path) } : {}),
+      }),
+    );
+  useChatStore.getState().addMessages(
+    records.map((r) => ({
+      ...fileMessage(r.id, r.from, r.direction, { name: r.name, size: r.size, mime: r.mime }),
+      conversationId: r.conversationId,
+      timestamp: r.timestamp,
+    })),
+    { fromHistory: true },
+  );
 };

@@ -1,7 +1,10 @@
 import { summarizePresence } from "@core/chat/contacts";
 import { PRESENCE_LABEL } from "@core/chat/preview";
 import type { ConversationKind } from "@core/encryption/encryptionPolicy";
+import { Images, Search } from "lucide-react";
 import { Avatar } from "@components/ui/Avatar";
+import { IconButton } from "@components/ui/Button";
+import { useUiStore } from "@stores/useUiStore";
 import { useChatStore } from "@stores/useChatStore";
 import { LockToggle } from "@features/chat/LockToggle";
 import { useConversationTitle } from "@features/sidebar/useConversationTitle";
@@ -24,6 +27,10 @@ export const ChatHeader = ({
 }) => {
   const title = useConversationTitle(conversationId);
   const subtitle = useSubtitle(conversationId, kind);
+  const searchOpen = useUiStore((s) => s.searchOpen);
+  const setSearchOpen = useUiStore((s) => s.setSearchOpen);
+  const galleryOpen = useUiStore((s) => s.galleryOpen);
+  const toggleGallery = useUiStore((s) => s.toggleGallery);
   const show = useChatStore((s) =>
     kind === "direct" ? summarizePresence(s.presences, conversationId) : undefined,
   );
@@ -40,6 +47,16 @@ export const ChatHeader = ({
         <p className="truncate text-[15px] font-semibold">{title}</p>
         <p className="truncate text-xs text-ink-400">{subtitle}</p>
       </div>
+      <IconButton
+        onClick={() => setSearchOpen(!searchOpen)}
+        active={searchOpen}
+        title="Buscar na conversa (Ctrl+F)"
+      >
+        <Search className="size-4" />
+      </IconButton>
+      <IconButton onClick={toggleGallery} active={galleryOpen} title="Mídia, documentos e links">
+        <Images className="size-4" />
+      </IconButton>
       <LockToggle conversationId={conversationId} kind={kind} />
     </header>
   );

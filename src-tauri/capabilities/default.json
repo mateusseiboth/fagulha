@@ -14,6 +14,7 @@
     "notification:default",
     "shell:default",
     "dialog:allow-save",
+    "opener:allow-open-url",
     {
       "identifier": "opener:allow-open-path",
       "allow": [{ "path": "$DOWNLOAD/Fagulha/**" }]

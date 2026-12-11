@@ -5,7 +5,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "@features/shell/App";
 import { useChatStore } from "@stores/useChatStore";
-import { disconnectXmpp } from "@features/xmpp/xmppRuntime";
+import { disconnectXmpp, getSession } from "@features/xmpp/xmppRuntime";
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { refetchOnWindowFocus: false, retry: 1 } },
@@ -21,4 +21,8 @@ createRoot(document.getElementById("root")!).render(
 
 // Só em desenvolvimento: deixa a store inspecionável no console (e nos testes de tela headless).
 if (import.meta.env.DEV)
-  Object.assign(window, { fagulhaChat: useChatStore, fagulhaLogout: disconnectXmpp });
+  Object.assign(window, {
+    fagulhaChat: useChatStore,
+    fagulhaLogout: disconnectXmpp,
+    fagulhaSession: getSession,
+  });

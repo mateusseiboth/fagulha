@@ -13,6 +13,7 @@ import type { FileContent } from "@core/chat/chatContent";
 import { formatBytes } from "@core/transfer/transferPolicy";
 import { ContextMenu, type MenuItem } from "@components/ui/ContextMenu";
 import { platform } from "@lib/platform";
+import { openInViewer } from "@features/viewer/viewerItems";
 import {
   isImageMime,
   useTransferStore,
@@ -80,7 +81,13 @@ const Progress = ({ t }: { t: Transfer }) =>
     </div>
   ) : null;
 
-export const FileCard = ({ file }: { file: FileContent }) => {
+export const FileCard = ({
+  file,
+  conversationId,
+}: {
+  file: FileContent;
+  conversationId: string;
+}) => {
   const transfer = useTransferStore((s) => s.transfers[file.transferId]);
   const [menu, setMenu] = useState<{ x: number; y: number }>();
   const t: Transfer = transfer ?? {
@@ -105,7 +112,9 @@ export const FileCard = ({ file }: { file: FileContent }) => {
   return (
     <div
       onContextMenu={openMenu}
-      onDoubleClick={() => t.path && void platform.openPath(t.path)}
+      onClick={(e) =>
+        (e.target as HTMLElement).closest("button") === null && openInViewer(conversationId, t.id)
+      }
       className="group/file relative w-72"
     >
       {t.url && isImageMime(t.mime) ? (

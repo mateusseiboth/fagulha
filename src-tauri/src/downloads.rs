@@ -9,6 +9,9 @@ use tauri::{AppHandle, Manager};
 
 const FOLDER: &str = "Fagulha";
 const NAME_HEADER: &str = "x-file-name";
+const SUBFOLDER_HEADER: &str = "x-subfolder";
+/** Única subpasta aceita: o que eu envio fica separado do que recebo. */
+const SENT_FOLDER: &str = "Enviados";
 const FALLBACK_NAME: &str = "arquivo";
 
 /// Nome que veio da rede não pode escapar da pasta: tira separador, `..` e caractere proibido no Windows.
@@ -49,7 +52,11 @@ pub fn save_download(app: AppHandle, request: Request<'_>) -> Result<String, Str
     let InvokeBody::Raw(bytes) = request.body() else {
         return Err("Arquivo inválido.".into());
     };
-    let dir = app.path().download_dir().map_err(|e| format!("erro ao achar a pasta Downloads: {e}"))?.join(FOLDER);
+    let mut dir = app.path().download_dir().map_err(|e| format!("erro ao achar a pasta Downloads: {e}"))?.join(FOLDER);
+    // Subpasta vem da interface, mas só o nome fixo passa: nada de caminho vindo de fora.
+    if request.headers().get(SUBFOLDER_HEADER).and_then(|v| v.to_str().ok()) == Some(SENT_FOLDER) {
+        dir = dir.join(SENT_FOLDER);
+    }
     fs::create_dir_all(&dir).map_err(|e| format!("erro ao criar a pasta: {e}"))?;
     let path = unique_path(&dir, &file_name(&request));
     fs::write(&path, bytes).map_err(|e| format!("erro ao salvar o arquivo: {e}"))?;

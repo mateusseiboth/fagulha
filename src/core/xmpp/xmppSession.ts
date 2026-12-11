@@ -107,6 +107,28 @@ export interface SendRequest {
 
 const HISTORY_PAGE_SIZE = 50;
 
+/** Depois de tantas páginas só de repetidas, pula por tempo em vez de página a página. */
+const REPEATED_PAGES_BEFORE_TIME_JUMP = 2;
+
+/**
+ * Próxima consulta para trás. Rajada arquivada no mesmo segundo (fila offline despejada) é
+ * atravessada de uma vez pedindo "o que foi arquivado antes deste segundo".
+ */
+const nextCursor = (
+  result: { first?: string; messages: ChatMessage[] },
+  repeatedPages: number,
+): { before?: string; end?: string } => {
+  const archived = result.messages
+    .map((m) => m.archivedAt)
+    .filter((t): t is number => t !== undefined);
+  if (repeatedPages < REPEATED_PAGES_BEFORE_TIME_JUMP || archived.length === 0)
+    return result.first ? { before: result.first } : {};
+  return { end: new Date(Math.min(...archived) - 1000).toISOString() };
+};
+
+/** Páginas puladas de uma vez procurando mensagem nova (40 x 50 = 2000 repetidas). */
+const OLDER_MAX_PAGES = 40;
+
 /** Consultas ao arquivo ao mesmo tempo quando monta a lista lateral (33 contatos = 9 rodadas). */
 const LAST_MESSAGE_PARALLEL = 4;
 
@@ -348,6 +370,18 @@ export const createXmppSession = (options: SessionOptions) => {
     return found;
   };
 
+  const loadHistoryUntil = ({
+    conversationId,
+    kind,
+    before,
+    end,
+  }: {
+    conversationId: string;
+    kind: ConversationKind;
+    before?: string;
+    end?: string;
+  }) => queryArchive({ ...HISTORY_TARGET[kind](conversationId), ...(end ? { end } : {}) }, before);
+
   const loadHistory = ({
     conversationId,
     kind,
@@ -357,6 +391,38 @@ export const createXmppSession = (options: SessionOptions) => {
     kind: ConversationKind;
     before?: string;
   }) => queryArchive(HISTORY_TARGET[kind](conversationId), before);
+
+  /**
+   * Página anterior com algo NOVO. Um cliente que reenvia a mesma mensagem em loop (o Dino do
+   * Camila mandou o mesmo "4" milhares de vezes com o mesmo id) enche páginas inteiras de
+   * repetidas: sem pular, a rolagem não acha nada novo e parece travada.
+   */
+  const loadOlder = async ({
+    conversationId,
+    kind,
+    before,
+    isKnown,
+    maxPages = OLDER_MAX_PAGES,
+  }: {
+    conversationId: string;
+    kind: ConversationKind;
+    before?: string;
+    isKnown: (message: ChatMessage) => boolean;
+    maxPages?: number;
+  }) => {
+    const messages: ChatMessage[] = [];
+    let cursor: { before?: string; end?: string } = before ? { before } : {};
+    let repeatedPages = 0;
+    for (let page = 1; ; page += 1) {
+      const result = await loadHistoryUntil({ conversationId, kind, ...cursor });
+      messages.push(...result.messages);
+      const found = result.messages.some((m) => !isKnown(m));
+      if (found || result.complete || !result.first || page >= maxPages)
+        return { ...result, messages };
+      repeatedPages += 1;
+      cursor = nextCursor(result, repeatedPages);
+    }
+  };
 
   /**
    * Mensagens recentes de TODAS as conversas diretas, para montar a lista lateral ao entrar
@@ -409,6 +475,7 @@ export const createXmppSession = (options: SessionOptions) => {
     loadHistory,
     loadRecentMessages,
     loadLastMessages,
+    loadOlder,
     sendMulticast,
     publishPresence,
     joinRoom,

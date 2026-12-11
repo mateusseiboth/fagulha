@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { buildTimeline, type TimelineItem } from "@core/chat/timeline";
 import type { ConversationKind } from "@core/encryption/encryptionPolicy";
 import { useChatStore } from "@stores/useChatStore";
+import { useUiStore } from "@stores/useUiStore";
 import { MessageBubble } from "@features/chat/MessageBubble";
 import { useHistory } from "@features/chat/useHistory";
 import { TypingIndicator } from "@features/chat/TypingIndicator";
@@ -28,6 +29,36 @@ const TIMELINE_VIEWS: {
 const renderItem = (item: TimelineItem) =>
   (TIMELINE_VIEWS[item.kind] as (i: TimelineItem) => React.ReactNode)(item);
 
+/** Topo da conversa: carregando, botão para buscar mais antigas, ou o começo do histórico. */
+const HistoryTop = ({
+  loading,
+  hasMore,
+  onLoad,
+}: {
+  loading: boolean;
+  hasMore: boolean;
+  onLoad: () => void;
+}) => {
+  if (loading)
+    return (
+      <div className="flex items-center justify-center gap-2 py-3 text-xs text-ink-500">
+        <Loader2 className="size-4 animate-spin" />
+        Buscando mensagens antigas
+      </div>
+    );
+  if (!hasMore) return <p className="py-3 text-center text-xs text-ink-600">Começo da conversa</p>;
+  return (
+    <div className="flex justify-center py-3">
+      <button
+        onClick={onLoad}
+        className="rounded-full bg-ink-800 px-4 py-1.5 text-xs text-ink-300 hover:bg-ink-750 hover:text-ink-100"
+      >
+        Carregar mais antigas
+      </button>
+    </div>
+  );
+};
+
 /**
  * Lista virtualizada: só as mensagens visíveis existem no DOM. É o que mantém memória e CPU
  * baixas com histórico grande. Rolar até o topo busca a página anterior no servidor.
@@ -43,6 +74,7 @@ export const MessageList = ({
   const items = useMemo(() => buildTimeline(messages), [messages]);
   const history = useHistory(conversationId, kind);
   const typing = useChatStore((s) => s.chatStates[conversationId] === "composing");
+  const focusId = useUiStore((s) => s.focusMessageId);
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
   const previousTotal = useRef(0);
@@ -85,6 +117,15 @@ export const MessageList = ({
     stickToBottom.current = true;
   }, [conversationId]);
 
+  // A busca escolheu uma mensagem: rola até ela, no meio da tela.
+  useEffect(() => {
+    if (!focusId) return;
+    const index = items.findIndex((i) => i.key === focusId);
+    if (index < 0) return;
+    stickToBottom.current = false;
+    virtualizer.scrollToIndex(index, { align: "center" });
+  }, [focusId, items, virtualizer]);
+
   // O balão de "digitando" aparece no fim: quem já estava embaixo continua vendo.
   useEffect(() => {
     const el = scrollRef.current;
@@ -102,11 +143,11 @@ export const MessageList = ({
 
   return (
     <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto py-4">
-      {history.isFetching ? (
-        <div className="flex justify-center py-2 text-ink-500">
-          <Loader2 className="size-4 animate-spin" />
-        </div>
-      ) : null}
+      <HistoryTop
+        loading={history.isFetching}
+        hasMore={!!history.hasNextPage}
+        onLoad={() => void history.fetchNextPage()}
+      />
       <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
         {virtualizer.getVirtualItems().map((row) => {
           const item = items[row.index];

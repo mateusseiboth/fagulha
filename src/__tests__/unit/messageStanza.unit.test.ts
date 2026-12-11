@@ -281,3 +281,31 @@ describe("confirmações", () => {
     });
   });
 });
+
+describe("horário de mensagem entregue depois", () => {
+  test("no MAM, o carimbo original da mensagem (offline) vale mais que o do arquivo", async () => {
+    const el = parse(
+      `<message from="${EU}" to="${EU}/fag"><result xmlns="urn:xmpp:mam:2" queryid="q" id="s1"><forwarded xmlns="urn:xmpp:forward:0">` +
+        `<delay xmlns="urn:xmpp:delay" stamp="2026-12-11T15:36:45Z"/>` +
+        `<message xmlns="jabber:client" from="camila@q/d" to="${EU}" type="chat" id="o1"><body>4</body><delay xmlns="urn:xmpp:delay" stamp="2026-12-11T15:21:45Z" from="q"/></message>` +
+        `</forwarded></result></message>`,
+    );
+    expect(await parseIncomingMessage(el, { me: EU })).toMatchObject({
+      message: { timestamp: Date.parse("2026-12-11T15:21:45Z") },
+    });
+  });
+});
+
+describe("hora de arquivamento", () => {
+  test("mensagem do MAM guarda quando o servidor arquivou (serve para pular rajadas)", async () => {
+    const el = parse(
+      `<message from="${EU}" to="${EU}/fag"><result xmlns="urn:xmpp:mam:2" queryid="q" id="s1"><forwarded xmlns="urn:xmpp:forward:0">` +
+        `<delay xmlns="urn:xmpp:delay" stamp="2026-12-11T15:36:45Z"/>` +
+        `<message xmlns="jabber:client" from="camila@q/d" to="${EU}" type="chat" id="o1"><body>4</body><delay xmlns="urn:xmpp:delay" stamp="2026-12-11T15:21:45Z"/></message>` +
+        `</forwarded></result></message>`,
+    );
+    expect(await parseIncomingMessage(el, { me: EU })).toMatchObject({
+      message: { archivedAt: Date.parse("2026-12-11T15:36:45Z") },
+    });
+  });
+});

@@ -7,6 +7,11 @@ import { ChatHeader } from "@features/chat/ChatHeader";
 import { Composer } from "@features/chat/Composer";
 import { MessageList } from "@features/chat/MessageList";
 import { useMarkDisplayed } from "@features/chat/useMarkDisplayed";
+import { useFileHistory } from "@features/transfer/useFileHistory";
+import { GalleryPanel } from "@features/gallery/GalleryPanel";
+import { ConversationSearch } from "@features/search/ConversationSearch";
+import { useSearchShortcut } from "@features/search/useSearchShortcut";
+import { useUiStore } from "@stores/useUiStore";
 
 const EmptyChat = () => (
   <div className="flex flex-1 flex-col items-center justify-center gap-4 text-center">
@@ -66,18 +71,28 @@ export const ChatPane = () => {
   const kind = useChatStore((s) => (s.activeId ? s.conversations[s.activeId]?.kind : undefined));
   const { dragging, handlers } = useFileDrop(activeId);
   useMarkDisplayed(activeId ?? "");
+  useFileHistory(activeId);
+  useSearchShortcut();
+  const searchOpen = useUiStore((s) => s.searchOpen);
+  const galleryOpen = useUiStore((s) => s.galleryOpen);
 
   if (!activeId || !kind) return <EmptyChat />;
 
   return (
-    <section
-      {...handlers}
-      className="relative flex min-w-0 flex-1 flex-col bg-[radial-gradient(ellipse_at_top,rgba(255,90,10,0.05),transparent_55%)]"
-    >
-      {dragging ? <DropOverlay /> : null}
-      <ChatHeader conversationId={activeId} kind={kind} />
-      <MessageList key={`lista-${activeId}`} conversationId={activeId} kind={kind} />
-      <Composer key={`composer-${activeId}`} conversationId={activeId} kind={kind} />
-    </section>
+    <>
+      <section
+        {...handlers}
+        className="relative flex min-w-0 flex-1 flex-col bg-[radial-gradient(ellipse_at_top,rgba(255,90,10,0.05),transparent_55%)]"
+      >
+        {dragging ? <DropOverlay /> : null}
+        <ChatHeader conversationId={activeId} kind={kind} />
+        {searchOpen ? (
+          <ConversationSearch key={`busca-${activeId}`} conversationId={activeId} kind={kind} />
+        ) : null}
+        <MessageList key={`lista-${activeId}`} conversationId={activeId} kind={kind} />
+        <Composer key={`composer-${activeId}`} conversationId={activeId} kind={kind} />
+      </section>
+      {galleryOpen ? <GalleryPanel conversationId={activeId} /> : null}
+    </>
   );
 };

@@ -6,6 +6,7 @@ import type { ChatMessage } from "@core/xmpp/stanzas/message";
 import { Avatar } from "@components/ui/Avatar";
 import { cn } from "@lib/cn";
 import { useChatStore } from "@stores/useChatStore";
+import { useUiStore } from "@stores/useUiStore";
 import { StickerView } from "@features/stickers/StickerView";
 import { FileCard } from "@features/transfer/FileCard";
 import { RichText } from "@features/chat/RichText";
@@ -19,16 +20,22 @@ const EVENT_LABEL = {
 } as const;
 
 const CONTENT_VIEWS: {
-  [K in ChatContent["kind"]]: (c: Extract<ChatContent, { kind: K }>) => React.ReactNode;
+  [K in ChatContent["kind"]]: (
+    c: Extract<ChatContent, { kind: K }>,
+    message: ChatMessage,
+  ) => React.ReactNode;
 } = {
   text: (c) => <RichText text={c.text} />,
   sticker: (c) => <StickerView sticker={c.sticker} />,
   event: (c) => <span className="italic opacity-80">{EVENT_LABEL[c.event]}</span>,
-  file: (c) => <FileCard file={c} />,
+  file: (c, m) => <FileCard file={c} conversationId={m.conversationId} />,
 };
 
-const renderContent = (content: ChatContent) =>
-  (CONTENT_VIEWS[content.kind] as (c: ChatContent) => React.ReactNode)(content);
+const renderContent = (message: ChatMessage) =>
+  (CONTENT_VIEWS[message.content.kind] as (c: ChatContent, m: ChatMessage) => React.ReactNode)(
+    message.content,
+    message,
+  );
 
 /** Figurinha e evento não ganham bolha: aparecem soltos, como no Dino. */
 const BARE_KINDS = new Set<ChatContent["kind"]>(["sticker", "event"]);
@@ -40,6 +47,7 @@ const senderOf = (m: ChatMessage) =>
 export const MessageBubble = memo(
   ({ message, first, last }: { message: ChatMessage; first: boolean; last: boolean }) => {
     const setReplyTo = useChatStore((s) => s.setReplyTo);
+    const focused = useUiStore((s) => s.focusMessageId === message.id);
     const outgoing = message.direction === "out";
     const sender = senderOf(message);
     const showName = first && !outgoing && message.type === "groupchat";
@@ -74,7 +82,8 @@ export const MessageBubble = memo(
 
           <div
             className={cn(
-              "relative animate-pop-in text-[14.5px] leading-relaxed",
+              "relative animate-pop-in text-[14.5px] leading-relaxed transition-shadow",
+              focused && "ring-2 ring-ember-400 ring-offset-2 ring-offset-ink-950",
               !isBare(message.content) && "rounded-2xl px-3.5 py-2 shadow-sm",
               !isBare(message.content) &&
                 (outgoing
@@ -96,7 +105,7 @@ export const MessageBubble = memo(
                 <p className="line-clamp-3 whitespace-pre-wrap">{message.replyTo.quote}</p>
               </div>
             ) : null}
-            {renderContent(message.content)}
+            {renderContent(message)}
           </div>
 
           {last ? (

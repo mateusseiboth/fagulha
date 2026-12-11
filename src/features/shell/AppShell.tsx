@@ -6,6 +6,7 @@ import { ChatPane } from "@features/chat/ChatPane";
 import { EffectsOverlay } from "@features/effects/EffectsOverlay";
 import { MassMessageDialog } from "@features/mass/MassMessageDialog";
 import { SettingsDialog } from "@features/settings/SettingsDialog";
+import { MediaViewer } from "@features/viewer/MediaViewer";
 import { usePresenceAutomation } from "@features/presence/usePresenceAutomation";
 import { ExternalProviderPane } from "@features/shell/ExternalProviderPane";
 import { ProviderRail } from "@features/shell/ProviderRail";
@@ -35,6 +36,7 @@ export const AppShell = () => {
       <EffectsOverlay />
       <MassMessageDialog />
       <SettingsDialog />
+      <MediaViewer />
     </div>
   );
 };

@@ -372,3 +372,97 @@ describe("loadLastMessages", () => {
     ]);
   });
 });
+
+describe("loadOlder", () => {
+  const pagina = (n: number, ids: string[], complete = false) =>
+    `<iq type="result"><fin xmlns="${NS.MAM}" complete="${complete}"><set xmlns="${NS.RSM}"><first>p${n}</first></set></fin></iq>|` +
+    ids.join(",");
+
+  test("pula páginas que só repetem o que já está na tela (Dino reenviando a mesma mensagem em loop)", async () => {
+    const roteiro = [pagina(1, ["dup"]), pagina(2, ["dup"]), pagina(3, ["nova", "dup"])];
+    let chamada = 0;
+    const { connection } = makeConnection(async (el, conn) => {
+      if (childNs(el) !== NS.MAM) return undefined;
+      const [fin, ids] = roteiro[chamada++]!.split("|");
+      const queryId = el.getChild("query", NS.MAM)?.attrs.queryid;
+      for (const id of ids!.split(",")) {
+        await session.handleStanza(
+          parse(
+            `<message from="${conn.me}"><result xmlns="${NS.MAM}" queryid="${queryId}" id="srv-${id}-${chamada}"><forwarded xmlns="${NS.FORWARD}">` +
+              `<message xmlns="jabber:client" from="ana@q/d" to="${EU}" type="chat" id="${id}"><body>x</body></message></forwarded></result></message>`,
+          ),
+        );
+      }
+      return parse(fin!);
+    });
+    const { session } = makeSession({ connection });
+    const resultado = await session.loadOlder({
+      conversationId: "ana@q",
+      kind: "direct",
+      before: "p0",
+      isKnown: (m) => m.id === "dup",
+    });
+    expect(chamada).toBe(3);
+    expect(resultado.messages.map((m) => m.id)).toContain("nova");
+    expect(resultado.first).toBe("p3");
+  });
+
+  test("para no limite de páginas e devolve o cursor para continuar depois", async () => {
+    let chamada = 0;
+    const { connection } = makeConnection(async (el) => {
+      if (childNs(el) !== NS.MAM) return undefined;
+      chamada += 1;
+      return parse(
+        `<iq type="result"><fin xmlns="${NS.MAM}" complete="false"><set xmlns="${NS.RSM}"><first>p${chamada}</first></set></fin></iq>`,
+      );
+    });
+    const { session } = makeSession({ connection });
+    const resultado = await session.loadOlder({
+      conversationId: "ana@q",
+      kind: "direct",
+      isKnown: () => true,
+      maxPages: 3,
+    });
+    expect(chamada).toBe(3);
+    expect(resultado).toMatchObject({ complete: false, first: "p3" });
+  });
+});
+
+describe("loadOlder pula rajada por tempo", () => {
+  test("depois de duas páginas só de repetidas, pede o que foi arquivado antes do segundo da rajada", async () => {
+    const consultas: Element[] = [];
+    let chamada = 0;
+    const { connection } = makeConnection(async (el, conn) => {
+      if (childNs(el) !== NS.MAM) return undefined;
+      consultas.push(el);
+      chamada += 1;
+      const queryId = el.getChild("query", NS.MAM)?.attrs.queryid;
+      const id = chamada === 3 ? "antiga" : "dup";
+      await session.handleStanza(
+        parse(
+          `<message from="${conn.me}"><result xmlns="${NS.MAM}" queryid="${queryId}" id="s${chamada}"><forwarded xmlns="${NS.FORWARD}">` +
+            `<delay xmlns="${NS.DELAY}" stamp="2026-12-11T15:36:45.500Z"/>` +
+            `<message xmlns="jabber:client" from="ana@q/d" to="${EU}" type="chat" id="${id}"><body>x</body></message></forwarded></result></message>`,
+        ),
+      );
+      return parse(
+        `<iq type="result"><fin xmlns="${NS.MAM}" complete="false"><set xmlns="${NS.RSM}"><first>p${chamada}</first></set></fin></iq>`,
+      );
+    });
+    const { session } = makeSession({ connection });
+    const resultado = await session.loadOlder({
+      conversationId: "ana@q",
+      kind: "direct",
+      before: "p0",
+      isKnown: (m) => m.id === "dup",
+    });
+
+    const terceira = consultas[2]
+      ?.getChild("query", NS.MAM)
+      ?.getChild("x", "jabber:x:data")
+      ?.getChildren("field")
+      .find((f) => f.attrs.var === "end");
+    expect(terceira?.getChildText("value")).toBe("2026-12-11T15:36:44.500Z");
+    expect(resultado.messages.map((m) => m.id)).toContain("antiga");
+  });
+});

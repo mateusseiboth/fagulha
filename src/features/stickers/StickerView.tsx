@@ -1,6 +1,7 @@
 import { BookmarkPlus, Check, ImageOff } from "lucide-react";
 import type { StickerRef } from "@core/dino/dinoContent";
 import { useStickers } from "@features/stickers/useStickers";
+import { openSingleImage } from "@features/viewer/viewerItems";
 
 const SOURCE_URL: {
   [S in StickerRef["source"]]: (s: Extract<StickerRef, { source: S }>) => string | undefined;
@@ -38,9 +39,18 @@ export const StickerView = ({ sticker }: { sticker: StickerRef }) => {
   return (
     <div className="group/sticker relative">
       <img
+        onClick={() =>
+          openSingleImage({
+            id: src.slice(-32),
+            name: "Figurinha",
+            mime: "image/png",
+            size: 0,
+            url: src,
+          })
+        }
         src={src}
         alt="Figurinha"
-        className="max-h-44 max-w-44 object-contain drop-shadow-lg"
+        className="max-h-44 max-w-44 cursor-zoom-in object-contain drop-shadow-lg"
         draggable={false}
         loading="lazy"
       />

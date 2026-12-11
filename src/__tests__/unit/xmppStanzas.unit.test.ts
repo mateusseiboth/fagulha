@@ -183,3 +183,24 @@ describe("salas", () => {
     ]);
   });
 });
+
+describe("MAM por tempo", () => {
+  test("filtro 'end' para pular uma rajada arquivada no mesmo segundo", () => {
+    const el = buildMamQuery({
+      queryId: "q",
+      with: "ana@q",
+      end: "2026-12-11T15:36:43.000Z",
+      max: 50,
+    });
+    const fields =
+      el
+        .getChild("query", "urn:xmpp:mam:2")
+        ?.getChild("x", "jabber:x:data")
+        ?.getChildren("field") ?? [];
+    expect(fields.map((f) => [f.attrs.var, f.getChildText("value")])).toEqual([
+      ["FORM_TYPE", "urn:xmpp:mam:2"],
+      ["with", "ana@q"],
+      ["end", "2026-12-11T15:36:43.000Z"],
+    ]);
+  });
+});

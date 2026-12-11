@@ -1,8 +1,8 @@
 import { Fragment } from "react";
+import { URL_PATTERN } from "@core/chat/links";
+import { platform } from "@lib/platform";
 import { splitCodeBlocks, type TextSegment } from "@core/chat/textSegments";
 import { CodeBlock } from "@features/chat/CodeBlock";
-
-const URL_PATTERN = /(https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"])/g;
 
 /** Texto com links clicáveis e `código inline`. Sem HTML do remetente: tudo vira texto. */
 const InlineText = ({ text }: { text: string }) => (
@@ -12,8 +12,10 @@ const InlineText = ({ text }: { text: string }) => (
         <a
           key={i}
           href={part}
-          target="_blank"
-          rel="noreferrer"
+          onClick={(event) => {
+            event.preventDefault();
+            void platform.openUrl(part);
+          }}
           className="text-sky-300 underline decoration-sky-300/40 underline-offset-2 hover:decoration-sky-300"
         >
           {part}

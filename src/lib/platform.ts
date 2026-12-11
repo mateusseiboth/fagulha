@@ -3,11 +3,11 @@
  * trazer a janela para frente). No navegador (desenvolvimento) cada recurso tem um substituto.
  * A escolha é feita uma vez, pela factory, nunca com `if` espalhado pela UI.
  */
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow, UserAttentionType } from "@tauri-apps/api/window";
 import { save } from "@tauri-apps/plugin-dialog";
-import { openPath, revealItemInDir } from "@tauri-apps/plugin-opener";
+import { openPath, openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import {
   isPermissionGranted,
   requestPermission,
@@ -28,11 +28,19 @@ export interface Platform {
   /** Chamado quando o usuário pede para sair (menu da bandeja). */
   onQuitRequested(handler: () => Promise<void>): void;
   /** Grava o arquivo recebido em Downloads/Fagulha e devolve o caminho. */
-  saveDownload(name: string, bytes: Uint8Array<ArrayBuffer>): Promise<string>;
+  saveDownload(
+    name: string,
+    bytes: Uint8Array<ArrayBuffer>,
+    options?: { sent?: boolean },
+  ): Promise<string>;
+  /** URL que o webview consegue carregar para um arquivo salvo (imagem, vídeo, PDF). */
+  fileUrl(path: string): string;
   openPath(path: string): Promise<void>;
   revealPath(path: string): Promise<void>;
   /** Seletor de aplicativos do sistema para abrir o arquivo. */
   openWith(path: string): Promise<void>;
+  /** Link de mensagem abre no navegador do sistema, nunca dentro do app. */
+  openUrl(url: string): Promise<void>;
   /** Pergunta onde salvar e grava uma cópia. `false` se o usuário cancelou. */
   saveAs(path: string, name: string): Promise<boolean>;
 }
@@ -62,13 +70,18 @@ const createTauriPlatform = (): Platform => ({
       await handler().catch(() => undefined);
       await invoke("exit_app");
     }),
-  saveDownload: (name, bytes) =>
+  saveDownload: (name, bytes, options) =>
     invoke<string>("save_download", bytes, {
-      headers: { "x-file-name": encodeURIComponent(name) },
+      headers: {
+        "x-file-name": encodeURIComponent(name),
+        ...(options?.sent ? { "x-subfolder": "Enviados" } : {}),
+      },
     }),
+  fileUrl: (path) => convertFileSrc(path),
   openPath: (path) => openPath(path),
   revealPath: (path) => revealItemInDir(path),
   openWith: (path) => invoke("open_with", { path }),
+  openUrl: (url) => openUrl(url),
   saveAs: async (path, name) => {
     const to = await save({ defaultPath: name });
     if (!to) return false;
@@ -107,9 +120,11 @@ const createBrowserPlatform = (): Platform => {
       URL.revokeObjectURL(link.href);
       return name;
     },
+    fileUrl: (path) => path,
     openPath: async () => {},
     revealPath: async () => {},
     openWith: async () => {},
+    openUrl: async (url) => void window.open(url, "_blank", "noopener"),
     saveAs: async () => false,
   };
 };

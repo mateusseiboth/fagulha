@@ -32,6 +32,8 @@ export interface ChatMessage {
   content: ChatContent;
   encrypted: boolean;
   replyTo?: ReplyRef;
+  /** Quando o servidor arquivou (MAM). Diferente do horário quando a mensagem ficou offline. */
+  archivedAt?: number;
   /** Cópia (XEP-0280) do que outro aparelho meu mandou ou recebeu. */
   carbon?: boolean;
 }
@@ -211,6 +213,7 @@ interface Envelope {
   serverId?: string;
   queryId?: string;
   carbon?: boolean;
+  archivedAt?: number;
 }
 
 const readChatMessage = async (
@@ -236,11 +239,14 @@ const readChatMessage = async (
     ...(type === "groupchat" ? { senderName: resourceOf(from) } : {}),
     direction,
     type,
-    timestamp: readDelay(...envelope.delayFrom, el) ?? (ctx.now ?? Date.now)(),
+    // O carimbo da própria mensagem (entrega offline) é a hora real do envio; o do arquivo
+    // (MAM/carbon) é só quando o servidor guardou. O primeiro que existir vence.
+    timestamp: readDelay(el, ...envelope.delayFrom) ?? (ctx.now ?? Date.now)(),
     content: decoded.content,
     encrypted: decoded.encrypted,
     ...(replyTo ? { replyTo } : {}),
     ...(envelope.carbon ? { carbon: true } : {}),
+    ...(envelope.archivedAt ? { archivedAt: envelope.archivedAt } : {}),
   };
   return { kind: "message", message, ...(envelope.queryId ? { queryId: envelope.queryId } : {}) };
 };
@@ -284,8 +290,10 @@ const readArchived: StanzaReader = (el, ctx) => {
   if (!result) return undefined;
   const { forwarded, inner } = readForwardedMessage(result);
   if (!inner?.getChild("body")) return { kind: "ignored" };
+  const archivedAt = readDelay(forwarded);
   return readChatMessage(inner, ctx, {
     delayFrom: [forwarded],
+    ...(archivedAt ? { archivedAt } : {}),
     ...(result.attrs.id ? { serverId: result.attrs.id } : {}),
     ...(result.attrs.queryid ? { queryId: result.attrs.queryid } : {}),
   });
