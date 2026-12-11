@@ -12,16 +12,35 @@
     "core:window:allow-is-visible",
     "core:window:allow-is-focused",
     "notification:default",
-    "shell:default",
     "dialog:allow-save",
     "opener:allow-open-url",
     {
       "identifier": "opener:allow-open-path",
-      "allow": [{ "path": "$DOWNLOAD/Fagulha/**" }]
+      "allow": [
+        {
+          "path": "$DOWNLOAD/Fagulha/**"
+        }
+      ]
     },
     {
       "identifier": "opener:allow-reveal-item-in-dir",
-      "allow": [{ "path": "$DOWNLOAD/Fagulha/**" }]
-    }
+      "allow": [
+        {
+          "path": "$DOWNLOAD/Fagulha/**"
+        }
+      ]
+    },
+    {
+      "identifier": "shell:allow-spawn",
+      "allow": [
+        {
+          "name": "binaries/fagulha-sidecar",
+          "sidecar": true,
+          "args": true
+        }
+      ]
+    },
+    "shell:allow-stdin-write",
+    "shell:allow-kill"
   ]
 }

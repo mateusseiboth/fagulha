@@ -12,7 +12,8 @@
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "typecheck": "tsc --noEmit",
-    "check": "oxfmt --check && oxlint && tsc --noEmit && bun test"
+    "check": "oxfmt --check && oxlint && tsc --noEmit && bun test",
+    "sidecar:build": "bun scripts/build-sidecar.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.7",

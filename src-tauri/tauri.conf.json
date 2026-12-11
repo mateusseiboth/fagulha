@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "identifier": "dev.fagulha.desktop",
   "build": {
-    "beforeDevCommand": "bun run dev",
+    "beforeDevCommand": "bun run sidecar:build && bun run dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "bun run build",
+    "beforeBuildCommand": "bun run sidecar:build && bun run build",
     "frontendDist": "../dist"
   },
   "app": {
@@ -41,6 +41,7 @@
       "icons/icon.ico"
     ],
     "category": "SocialNetworking",
-    "shortDescription": "Mensagens da empresa, compatível com Dino e Spark"
+    "shortDescription": "Mensagens da empresa, compatível com Dino e Spark",
+    "externalBin": ["binaries/fagulha-sidecar"]
   }
 }

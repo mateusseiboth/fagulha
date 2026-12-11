@@ -72,7 +72,16 @@ docs/            protocolo do sidecar e logo de referência
 
 ## WhatsApp e Telegram
 
-Ficam num processo Go à parte (`sidecar/`), com dados e contatos **100% separados** do XMPP e
-guardados só neste computador. O contrato está em
-[docs/sidecar-protocol.md](docs/sidecar-protocol.md). A tela de conexão já existe; a ligação com o
-sidecar entra na próxima versão.
+Ficam num processo Go à parte (`sidecar/`), empacotado junto com o app, com dados e contatos
+**100% separados** do XMPP e guardados só neste computador (`<dados do app>/sidecar`). O contrato
+está em [docs/sidecar-protocol.md](docs/sidecar-protocol.md).
+
+- **WhatsApp**: "Mostrar código" e ler o QR no celular (Aparelhos conectados).
+- **Telegram**: na primeira vez pede o `api_id` e o `api_hash` (criados em my.telegram.org, API
+  development tools), guardados no cofre do sistema; depois número, código e, se houver, a senha de
+  duas etapas.
+- Conectado uma vez, reconecta sozinho ao abrir o app. "Desconectar" apaga a sessão e o histórico
+  local daquele serviço.
+
+O sidecar é compilado antes de cada `tauri dev`/`tauri build` (`bun run sidecar:build`, precisa do Go
+em `/usr/local/go/bin/go` ou na variável `GO`).
