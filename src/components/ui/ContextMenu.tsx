@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { cn } from "@lib/cn";
 
 export interface MenuItem {
@@ -38,7 +39,9 @@ export const ContextMenu = ({
   const left = Math.min(position.x, window.innerWidth - 230);
   const top = Math.min(position.y, window.innerHeight - items.length * 38 - 16);
 
-  return (
+  // Portal no body: a lista virtualizada usa `transform` nas linhas, e dentro de um elemento com
+  // transform o `fixed` vira relativo a ele (o menu abria fora da tela, cortado).
+  return createPortal(
     <div
       ref={ref}
       className="fixed z-50 w-56 animate-pop-in rounded-xl border border-ink-700 bg-ink-850 p-1 shadow-2xl shadow-black/60"
@@ -61,6 +64,7 @@ export const ContextMenu = ({
           {item.label}
         </button>
       ))}
-    </div>
+    </div>,
+    document.body,
   );
 };
