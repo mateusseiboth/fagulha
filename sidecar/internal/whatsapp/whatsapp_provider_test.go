@@ -411,3 +411,36 @@ func TestPresenceSetIsRememberedEvenDisconnected(t *testing.T) {
 		t.Fatalf("presença não seguiu o pedido: depois de disponível %v, depois de ausente %v", afterAvailable, client.isAvailable())
 	}
 }
+
+// Conversa gravada pelo LID antes de o par ser conhecido entra na do telefone ao abrir, com os
+// dados de download junto.
+func TestMergeAliasedChatsJoinsLIDIntoPhone(t *testing.T) {
+	const lid = "208000000000001@lid"
+	client := &fakeClient{aliases: map[string]string{lid: anaChat.ID}}
+	p, _ := newTestProvider(t, client)
+	receive(t, p)
+	lidChat := history.ChatInfo{ID: lid, Title: "Ana", Kind: domain.ChatKindDirect}
+	p.OnMessage(lidChat, domain.Message{ID: "R2", ChatID: lid, SenderID: lid, Timestamp: 2000, Text: "oi R2"})
+
+	p.MergeAliasedChats(context.Background())
+	chats := call(t, p, "chats.list", "").([]domain.Chat)
+
+	if len(chats) != 1 || chats[0].ID != anaChat.ID || chats[0].Unread != 2 || chats[0].LastMessage.ID != "R2" {
+		t.Fatalf("esperava só a conversa do telefone com as duas mensagens: %+v", chats)
+	}
+	if len(client.moved) != 1 || client.moved[0] != [2]string{lid, anaChat.ID} {
+		t.Fatalf("dados de download não foram movidos: %v", client.moved)
+	}
+}
+
+func TestChatReadOnAnotherDeviceClearsUnread(t *testing.T) {
+	p, _ := newTestProvider(t, &fakeClient{})
+	receive(t, p)
+
+	p.OnChatRead(anaChat.ID)
+	chats := call(t, p, "chats.list", "").([]domain.Chat)
+
+	if len(chats) != 1 || chats[0].Unread != 0 {
+		t.Fatalf("esperava a conversa zerada: %+v", chats)
+	}
+}

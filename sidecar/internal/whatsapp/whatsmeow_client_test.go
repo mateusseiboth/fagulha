@@ -14,6 +14,7 @@ import (
 	"go.mau.fi/whatsmeow/proto/waCommon"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/proto/waHistorySync"
+	"go.mau.fi/whatsmeow/proto/waSyncAction"
 	"go.mau.fi/whatsmeow/proto/waWeb"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
@@ -400,4 +401,32 @@ func TestAnnouncedPresenceFollowsAvailability(t *testing.T) {
 	if presenceOf(true) != types.PresenceAvailable || presenceOf(false) != types.PresenceUnavailable {
 		t.Fatal("disponível anuncia available; ausente anuncia unavailable")
 	}
+}
+
+// Mensagem que chega pelo LID de quem já tem telefone conhecido vai para a conversa do telefone, e a
+// própria mensagem também, senão a lista mostraria a pessoa duas vezes.
+func TestLIDMessageOfKnownPhoneGoesToThePhoneChat(t *testing.T) {
+	client, listener := newOfflineClient(t)
+	book := &fakeContactBook{alts: map[types.JID]types.JID{anaLID: anaPN, anaPN: anaLID}}
+	client.names = newNameResolver(book, &fakeGroupSource{}, func() string { return "Eu" })
+
+	client.handleEvent(buildEvent(anaLID, anaLID, &waE2E.Message{Conversation: proto.String("oi")}))
+
+	got := listener.messages[0]
+	if got.chat.ID != anaPN.String() || got.msgs[0].ChatID != anaPN.String() {
+		t.Fatalf("esperava a conversa do telefone: %+v", got)
+	}
+}
+
+// Lida no celular (ou em outro aparelho): zera aqui também. "Marcar como não lida" não muda nada.
+func TestChatReadOnAnotherDeviceReachesListener(t *testing.T) {
+	client, listener := newOfflineClient(t)
+	read := func(isRead bool) *events.MarkChatAsRead {
+		return &events.MarkChatAsRead{JID: anaJID, Action: &waSyncAction.MarkChatAsReadAction{Read: proto.Bool(isRead)}}
+	}
+
+	client.handleEvent(read(false))
+	client.handleEvent(read(true))
+
+	assertCalls(t, listener.snapshot(), "read:"+anaJID.String())
 }

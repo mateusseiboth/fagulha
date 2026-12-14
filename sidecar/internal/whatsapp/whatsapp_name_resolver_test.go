@@ -54,12 +54,14 @@ func newResolver(contacts map[types.JID]types.ContactInfo) (*nameResolver, *fake
 	return newNameResolver(book, groups, func() string { return "Eu" }), groups
 }
 
-func TestLIDChatIsDirectAndNamedByPhoneContact(t *testing.T) {
+// A mesma pessoa chega pelo LID ou pelo telefone: com o par conhecido, a conversa é sempre a do
+// telefone, senão vira duas na lista.
+func TestLIDChatIsDirectNamedByPhoneContactAndKeptUnderThePhone(t *testing.T) {
 	resolver, _ := newResolver(map[types.JID]types.ContactInfo{anaPN: {Found: true, FullName: "Ana Paula"}})
 
 	got := resolver.resolveChat(context.Background(), anaLID, "")
 
-	want := history.ChatInfo{ID: anaLID.String(), Title: "Ana Paula", Kind: domain.ChatKindDirect}
+	want := history.ChatInfo{ID: anaPN.String(), Title: "Ana Paula", Kind: domain.ChatKindDirect}
 	if got != want {
 		t.Fatalf("chat LID inesperado: %+v", got)
 	}
@@ -208,6 +210,24 @@ func TestFormatPhone(t *testing.T) {
 	for raw, want := range cases {
 		if got := formatPhone(raw); got != want {
 			t.Errorf("formatPhone(%q) = %q, esperava %q", raw, got, want)
+		}
+	}
+}
+
+func TestCanonicalChatPrefersThePhoneOfAKnownLID(t *testing.T) {
+	resolver, _ := newResolver(nil)
+	unknownLID := types.NewJID("208000000000009", types.HiddenUserServer)
+	group := types.NewJID("120363000000000001", types.GroupServer)
+	cases := map[types.JID]types.JID{
+		anaLID:     anaPN,
+		anaPN:      anaPN,
+		unknownLID: unknownLID,
+		group:      group,
+	}
+
+	for jid, want := range cases {
+		if got := resolver.canonicalChat(context.Background(), jid); got != want {
+			t.Fatalf("%s: esperava %s, veio %s", jid, want, got)
 		}
 	}
 }

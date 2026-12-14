@@ -25,6 +25,10 @@ type Client interface {
 	chat.StickerSource
 	// ResolveChat names a chat of the history again; an empty title means nothing is known.
 	ResolveChat(ctx context.Context, info history.ChatInfo) history.ChatInfo
+	// CanonicalChatID is the id a chat is stored under: the phone number of a known LID.
+	CanonicalChatID(ctx context.Context, chatID string) string
+	// MoveChatData brings the download data of a chat merged into another one.
+	MoveChatData(ctx context.Context, fromID, intoID string) error
 	SetListener(listener Listener)
 	Close() error
 }
@@ -50,6 +54,8 @@ type Listener interface {
 	// OnChatMuted: mutedUntil is 0 when unmuted and history.MutedForever without end.
 	OnChatMuted(chatID string, mutedUntil int64)
 	OnChatArchived(chatID string, archived bool)
+	// OnChatRead: the chat was read on the phone or another device.
+	OnChatRead(chatID string)
 	OnStickersChanged()
 }
 

@@ -36,6 +36,7 @@ func NewWhatsAppProvider(ctx context.Context, dataDir string, emitter domain.Emi
 	log.Printf("[SERVICE] WhatsApp pronto em %s", folder)
 	chats := chat.NewChatService(store, emitter, providerName, files.NewLayout(folder))
 	p := newWhatsAppProvider(client, chats, emitter)
+	p.MergeAliasedChats(ctx)
 	p.RenameUntitled(ctx)
 	return p, nil
 }

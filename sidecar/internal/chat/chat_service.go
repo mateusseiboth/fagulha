@@ -97,6 +97,33 @@ func (s *ChatService) RenameUntitled(ctx context.Context, resolve TitleResolver)
 	return nil
 }
 
+// ChatAliasResolver gives the id a chat should be stored under; the same id when it is already right.
+type ChatAliasResolver func(ctx context.Context, chatID string) string
+
+// ChatDataMover moves what the provider keeps per chat outside the history (download data).
+type ChatDataMover func(ctx context.Context, fromID, intoID string) error
+
+// MergeAliases joins every chat stored under another id of the same person into the right one.
+func (s *ChatService) MergeAliases(ctx context.Context, canonical ChatAliasResolver, move ChatDataMover) error {
+	chats, err := s.store.ListChats(ctx)
+	if err != nil {
+		return serviceError("listar chats para juntar", err)
+	}
+	for _, c := range chats {
+		into := canonical(ctx, c.ID)
+		if into == c.ID {
+			continue
+		}
+		if err := move(ctx, c.ID, into); err != nil {
+			return serviceError("mover dados do chat "+c.ID, err)
+		}
+		if err := s.store.MergeChat(ctx, c.ID, into); err != nil {
+			return serviceError("juntar chat "+c.ID, err)
+		}
+	}
+	return nil
+}
+
 // NotifyChat emits the chat again, for changes outside the history such as a new photo.
 func (s *ChatService) NotifyChat(ctx context.Context, chatID string) {
 	err := s.emitChat(ctx, chatID)

@@ -455,6 +455,44 @@ ON CONFLICT (chat_id) DO UPDATE SET ` + column + ` = excluded.` + column
 	return true, nil
 }
 
+// mergeSteps move one chat into another; ?1 is the chat that goes away, ?2 the one that stays. A
+// message both have stays as the target has it. The counters add up and the newest last message wins.
+var mergeSteps = []string{
+	`INSERT INTO fagulha_chats (id, title, kind, title_fallback)
+SELECT ?2, title, kind, title_fallback FROM fagulha_chats WHERE id = ?1
+ON CONFLICT (id) DO NOTHING`,
+	`UPDATE fagulha_chats AS target SET
+	unread = target.unread + source.unread,
+	last_message_id = CASE WHEN source.last_timestamp > target.last_timestamp THEN source.last_message_id ELSE target.last_message_id END,
+	last_timestamp = MAX(source.last_timestamp, target.last_timestamp)
+FROM fagulha_chats AS source WHERE target.id = ?2 AND source.id = ?1`,
+	`UPDATE OR IGNORE fagulha_messages SET chat_id = ?2 WHERE chat_id = ?1`,
+	`DELETE FROM fagulha_messages WHERE chat_id = ?1`,
+	`INSERT INTO fagulha_chat_settings (chat_id, muted_until, archived)
+SELECT ?2, muted_until, archived FROM fagulha_chat_settings WHERE chat_id = ?1
+ON CONFLICT (chat_id) DO NOTHING`,
+	`DELETE FROM fagulha_chat_settings WHERE chat_id = ?1`,
+	`DELETE FROM fagulha_chats WHERE id = ?1`,
+}
+
+// MergeChat moves the history of fromID into intoID (created when missing) and removes fromID.
+func (s *HistoryStore) MergeChat(ctx context.Context, fromID, intoID string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return storeError("abrir transação de junção", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, step := range mergeSteps {
+		if _, err := tx.ExecContext(ctx, step, fromID, intoID); err != nil {
+			return storeError("juntar chat "+fromID, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return storeError("confirmar junção de chat", err)
+	}
+	return nil
+}
+
 // Clear wipes the local history, used when the account logs out.
 func (s *HistoryStore) Clear(ctx context.Context) error {
 	tx, err := s.db.BeginTx(ctx, nil)

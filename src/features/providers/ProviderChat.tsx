@@ -14,6 +14,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { pickReadTarget } from "@core/sidecar/readTarget";
 import { collectProviderLinks, searchProviderMessages } from "@core/sidecar/providerMedia";
 import { isMuted } from "@core/sidecar/providerReducer";
 import { formatListTime, formatMessageTime } from "@core/chat/preview";
@@ -563,8 +564,9 @@ const Conversation = ({ provider, chat }: { provider: ExternalProvider; chat: Si
   }, [last?.id]);
 
   useEffect(() => {
-    if (last && !last.fromMe) void markProviderRead(provider, chat.id, last.id);
-  }, [provider, chat.id, last]);
+    const target = pickReadTarget(messages, chat.unread);
+    if (target) void markProviderRead(provider, chat.id, target);
+  }, [provider, chat.id, messages, chat.unread]);
 
   useEffect(() => {
     if (!focusId) return;

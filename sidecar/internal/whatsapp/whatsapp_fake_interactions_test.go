@@ -57,4 +57,5 @@ func (r *recordingListener) OnTyping(domain.Typing)                             
 func (r *recordingListener) OnPresence(domain.Presence)                          {}
 func (r *recordingListener) OnChatMuted(string, int64)                           {}
 func (r *recordingListener) OnChatArchived(string, bool)                         {}
+func (r *recordingListener) OnChatRead(chatID string)                            { r.record("read:" + chatID) }
 func (r *recordingListener) OnStickersChanged()                                  {}

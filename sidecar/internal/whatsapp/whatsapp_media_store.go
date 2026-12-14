@@ -73,6 +73,18 @@ func (s *mediaStore) Find(ctx context.Context, chatID, messageID string) (*waE2E
 	return msg, nil
 }
 
+// MoveChat brings the download data of a merged chat along; what the target already has stays.
+func (s *mediaStore) MoveChat(ctx context.Context, fromID, intoID string) error {
+	const move = `UPDATE OR IGNORE fagulha_whatsapp_media SET chat_id = ?2 WHERE chat_id = ?1`
+	const drop = `DELETE FROM fagulha_whatsapp_media WHERE chat_id = ?1`
+	for _, query := range []string{move, drop} {
+		if _, err := s.db.ExecContext(ctx, query, fromID, intoID); err != nil {
+			return storeError("mover dados de mídia do WhatsApp", err)
+		}
+	}
+	return nil
+}
+
 func (s *mediaStore) Clear(ctx context.Context) error {
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM fagulha_whatsapp_media`); err != nil {
 		return storeError("apagar dados de mídia do WhatsApp", err)

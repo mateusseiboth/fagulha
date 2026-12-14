@@ -198,6 +198,14 @@ func (c *whatsmeowClient) onArchive(evt *events.Archive) {
 	}
 }
 
+// onMarkChatAsRead: read on the phone clears here too; "mark as unread" is left to the phone.
+func (c *whatsmeowClient) onMarkChatAsRead(evt *events.MarkChatAsRead) {
+	if !evt.Action.GetRead() {
+		return
+	}
+	c.currentListener().OnChatRead(c.currentNames().canonicalChat(c.lifetime, evt.JID).String())
+}
+
 // onAppState keeps the favorite stickers; whatsmeow has no typed event for them.
 func (c *whatsmeowClient) onAppState(evt *events.AppState) {
 	if len(evt.Index) < 2 || evt.Index[0] != appstate.IndexFavoriteSticker || evt.GetStickerAction() == nil {

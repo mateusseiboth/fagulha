@@ -27,6 +27,8 @@ type fakeClient struct {
 	lastMedia   chat.OutgoingMedia
 	titles      map[string]string
 	available   bool
+	aliases     map[string]string
+	moved       [][2]string
 }
 
 func (f *fakeClient) HasSession() bool {
@@ -101,5 +103,21 @@ func (f *fakeClient) Close() error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.closed = true
+	return nil
+}
+
+func (f *fakeClient) CanonicalChatID(_ context.Context, chatID string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if alias, found := f.aliases[chatID]; found {
+		return alias
+	}
+	return chatID
+}
+
+func (f *fakeClient) MoveChatData(_ context.Context, fromID, intoID string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.moved = append(f.moved, [2]string{fromID, intoID})
 	return nil
 }

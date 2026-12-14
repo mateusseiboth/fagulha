@@ -186,6 +186,14 @@ func (p *WhatsAppProvider) RenameUntitled(ctx context.Context) {
 	}
 }
 
+// MergeAliasedChats joins the chats saved under a LID before its phone number was known. It runs
+// when the sidecar opens, before the app lists the chats.
+func (p *WhatsAppProvider) MergeAliasedChats(ctx context.Context) {
+	if err := p.chats.MergeAliases(ctx, p.client.CanonicalChatID, p.client.MoveChatData); err != nil {
+		log.Printf("[ERROR] erro ao juntar conversas repetidas do WhatsApp: %v", err)
+	}
+}
+
 // OnPictureChanged drops the cached photo; the UI asks again when it sees the chat without one.
 func (p *WhatsAppProvider) OnPictureChanged(chatID string) {
 	if err := p.chats.Avatars().Forget(chatID); err != nil {
@@ -218,6 +226,12 @@ func (p *WhatsAppProvider) OnChatMuted(chatID string, mutedUntil int64) {
 
 func (p *WhatsAppProvider) OnChatArchived(chatID string, archived bool) {
 	p.chats.SetArchived(p.lifetime, chatID, archived)
+}
+
+func (p *WhatsAppProvider) OnChatRead(chatID string) {
+	if err := p.chats.MarkRead(p.lifetime, chatID); err != nil {
+		log.Printf("[SERVICE] conversa %s lida em outro aparelho não zerou: %v", chatID, err)
+	}
 }
 
 func (p *WhatsAppProvider) OnStickersChanged() {

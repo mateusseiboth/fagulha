@@ -67,10 +67,24 @@ func newNameResolver(contacts contactBook, groups groupSource, ownName func() st
 
 // resolveChat names a chat; hint is a name that came with the message or the history sync.
 func (r *nameResolver) resolveChat(ctx context.Context, chat types.JID, hint string) history.ChatInfo {
-	jid := chat.ToNonAD()
+	jid := r.canonicalChat(ctx, chat)
 	kind := chatKindOf(jid)
 	title, isFallback := r.strategies[kind](ctx, jid, hint)
 	return history.ChatInfo{ID: jid.String(), Title: title, Kind: kind, IsFallbackTitle: isFallback}
+}
+
+// canonicalChat is the id a chat is stored under. WhatsApp sends the same person by the LID or by the
+// phone number; with the pair known it is always the phone, so the two never become two chats.
+func (r *nameResolver) canonicalChat(ctx context.Context, chat types.JID) types.JID {
+	jid := chat.ToNonAD()
+	if jid.Server != types.HiddenUserServer {
+		return jid
+	}
+	alt := r.contacts.findAltJID(ctx, jid).ToNonAD()
+	if alt.Server != types.DefaultUserServer {
+		return jid
+	}
+	return alt
 }
 
 // resolveSender names who sent a message: me, or the person by the same rules as a direct chat.

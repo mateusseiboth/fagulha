@@ -250,3 +250,62 @@ func assertIDs(t *testing.T, got []domain.Message, err error, want ...string) {
 		t.Fatalf("ids %v, esperava %v", ids, want)
 	}
 }
+
+// O WhatsApp manda a mesma pessoa pelo telefone e pelo LID: a conversa do LID entra na do telefone.
+func mergeDuplicatedChat(t *testing.T) *history.HistoryStore {
+	t.Helper()
+	store := newStore(t)
+	ctx := context.Background()
+	mustSaveChat(t, store, history.ChatInfo{ID: "fone", Title: "Mutter", Kind: domain.ChatKindDirect})
+	mustSaveChat(t, store, history.ChatInfo{ID: "lid", Title: "Mutter", Kind: domain.ChatKindDirect})
+	saveMessages(t, store, message("fone", "m1", 10), message("lid", "m1", 10), message("lid", "m2", 20))
+	mustTouch(t, store, "fone", "m1", 10, 1)
+	mustTouch(t, store, "lid", "m2", 20, 8)
+	if _, err := store.SaveArchived(ctx, "lid", true); err != nil {
+		t.Fatalf("erro ao arquivar: %v", err)
+	}
+	if err := store.MergeChat(ctx, "lid", "fone"); err != nil {
+		t.Fatalf("erro ao juntar: %v", err)
+	}
+	return store
+}
+
+func TestMergeChatAddsUnreadAndKeepsNewestAndSettings(t *testing.T) {
+	store := mergeDuplicatedChat(t)
+
+	got, err := store.FindChat(context.Background(), "fone")
+
+	if err != nil || got.Unread != 9 || got.LastMessage == nil || got.LastMessage.ID != "m2" || !got.Archived {
+		t.Fatalf("chat juntado inesperado: %+v (%v)", got, err)
+	}
+}
+
+func TestMergeChatMovesMessagesAndRemovesTheOldChat(t *testing.T) {
+	store := mergeDuplicatedChat(t)
+	ctx := context.Background()
+
+	msgs, _ := store.ListMessages(ctx, "fone", "", 10)
+	leftovers, _ := store.ListMessages(ctx, "lid", "", 10)
+	_, lidErr := store.FindChat(ctx, "lid")
+
+	if len(msgs) != 2 || len(leftovers) != 0 || !errors.Is(lidErr, history.ErrNotFound) {
+		t.Fatalf("esperava 2 mensagens no telefone e nada no LID: %+v / %+v (%v)", msgs, leftovers, lidErr)
+	}
+}
+
+func TestMergeChatRenamesWhenTargetDoesNotExist(t *testing.T) {
+	store := newStore(t)
+	ctx := context.Background()
+	mustSaveChat(t, store, history.ChatInfo{ID: "lid", Title: "Reichsführer", Kind: domain.ChatKindDirect})
+	saveMessages(t, store, message("lid", "m1", 10))
+	mustTouch(t, store, "lid", "m1", 10, 2)
+
+	if err := store.MergeChat(ctx, "lid", "fone"); err != nil {
+		t.Fatalf("erro ao juntar: %v", err)
+	}
+	got, err := store.FindChat(ctx, "fone")
+
+	if err != nil || got.Title != "Reichsführer" || got.Unread != 2 || got.LastMessage == nil || got.LastMessage.ChatID != "fone" {
+		t.Fatalf("chat renomeado inesperado: %+v (%v)", got, err)
+	}
+}

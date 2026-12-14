@@ -67,3 +67,31 @@ func TestMediaStoreClear(t *testing.T) {
 		t.Fatalf("limpeza não apagou: %v", err)
 	}
 }
+
+func TestMediaStoreMoveChatKeepsDownloadsOfMergedChat(t *testing.T) {
+	store := openMediaStore(t)
+	ctx := context.Background()
+	image := func(path string) *waE2E.Message {
+		return &waE2E.Message{ImageMessage: &waE2E.ImageMessage{DirectPath: proto.String(path)}}
+	}
+	_ = store.Save(ctx, "fone", "m1", image("/fone"))
+	_ = store.Save(ctx, "lid", "m1", image("/lid"))
+	_ = store.Save(ctx, "lid", "m2", image("/m2"))
+
+	if err := store.MoveChat(ctx, "lid", "fone"); err != nil {
+		t.Fatalf("erro ao mover: %v", err)
+	}
+	kept, errKept := store.Find(ctx, "fone", "m1")
+	moved, errMoved := store.Find(ctx, "fone", "m2")
+	_, errLeft := store.Find(ctx, "lid", "m1")
+
+	if errKept != nil || kept.GetImageMessage().GetDirectPath() != "/fone" {
+		t.Fatalf("a do telefone devia ficar: %v (%v)", kept, errKept)
+	}
+	if errMoved != nil || moved.GetImageMessage().GetDirectPath() != "/m2" {
+		t.Fatalf("a do LID devia vir para o telefone: %v (%v)", moved, errMoved)
+	}
+	if !errors.Is(errLeft, errNoMediaSource) {
+		t.Fatalf("o LID devia ficar vazio, veio %v", errLeft)
+	}
+}

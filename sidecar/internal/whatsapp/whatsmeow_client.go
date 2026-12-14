@@ -320,6 +320,7 @@ func (c *whatsmeowClient) buildEventHandlers() map[reflect.Type]func(any) {
 	bind(handlers, c.onPresence)
 	bind(handlers, c.onMute)
 	bind(handlers, c.onArchive)
+	bind(handlers, c.onMarkChatAsRead)
 	bind(handlers, c.onAppState)
 	bind(handlers, func(*events.PushNameSetting) { go c.announcePresence() })
 	return handlers
@@ -391,6 +392,7 @@ func (c *whatsmeowClient) translate(evt *events.Message) (domain.Message, bool) 
 	if !ok {
 		return msg, false
 	}
+	msg.ChatID = c.currentNames().canonicalChat(c.lifetime, evt.Info.Chat).String()
 	msg.SenderName = c.currentNames().resolveSender(c.lifetime, evt.Info)
 	msg.Reactions = c.historyReactions(evt)
 	if err := c.media.Save(c.lifetime, msg.ChatID, msg.ID, evt.Message); err != nil {
@@ -459,6 +461,18 @@ func (c *whatsmeowClient) ResolveChat(ctx context.Context, info history.ChatInfo
 	return c.currentNames().resolveChat(ctx, jid, "")
 }
 
+func (c *whatsmeowClient) CanonicalChatID(ctx context.Context, chatID string) string {
+	jid, err := types.ParseJID(chatID)
+	if err != nil {
+		return chatID
+	}
+	return c.currentNames().canonicalChat(ctx, jid).String()
+}
+
+func (c *whatsmeowClient) MoveChatData(ctx context.Context, fromID, intoID string) error {
+	return c.media.MoveChat(ctx, fromID, intoID)
+}
+
 func (c *whatsmeowClient) onHistorySync(evt *events.HistorySync) {
 	for _, conversation := range evt.Data.GetConversations() {
 		c.importConversation(conversation)
@@ -498,6 +512,7 @@ func (noopListener) OnPairingFailed()                                      {}
 func (noopListener) OnConnected()                                          {}
 func (noopListener) OnDisconnected()                                       {}
 func (noopListener) OnLoggedOut()                                          {}
+func (noopListener) OnChatRead(string)                                     {}
 func (noopListener) OnMessage(history.ChatInfo, domain.Message)            {}
 func (noopListener) OnHistoryChat(history.ChatInfo, int, []domain.Message) {}
 func (noopListener) OnChatRenamed(history.ChatInfo)                        {}
