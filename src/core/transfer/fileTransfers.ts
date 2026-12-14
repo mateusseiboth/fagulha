@@ -36,7 +36,7 @@ import {
   type IncomingFileStore,
   type TransferNative,
 } from "@core/transfer/transferNative";
-import { isSlowPathTooLarge } from "@core/transfer/transferPolicy";
+import { formatBytes, isSlowPathTooLarge } from "@core/transfer/transferPolicy";
 import { NS } from "@core/xmpp/namespaces";
 import {
   buildProxyInfoQuery,
@@ -83,6 +83,8 @@ export interface FileTransferSink {
   onFileSaved?(sid: string, path: string): void;
   onFileFailed?(sid: string, message: string): void;
   onFileMethod?(sid: string, method: TransferMethod): void;
+  /** Linha de diagnóstico (vai para o fagulha.log): é por ela que se descobre onde o Spark parou. */
+  onTransferLog?(line: string): void;
 }
 
 /** Arquivo a enviar, com os avisos para a tela. */
@@ -108,6 +110,16 @@ const OFFER_TIMEOUT_MS = 2 * 60_000;
 export const OFFER_REQUEST_TIMEOUT_MS = 15 * 60_000;
 
 const PROXY_TIMEOUT_MS = 10_000;
+
+/**
+ * Depois do aceite, quanto esperar o SOCKS5 ou o IBB abrir. O Smack manda os streamhosts em poucos
+ * segundos; se o SOCKS5 falhou do lado dele, o Spark não tenta o IBB e nada mais chega.
+ */
+const STREAM_OPEN_TIMEOUT_MS = 30_000;
+const NOT_ARRIVED = "O arquivo não chegou. Peça para enviar de novo.";
+
+const describeHosts = (hosts: readonly Streamhost[]) =>
+  hosts.map((h) => `${h.host}:${h.port} (${h.jid})`).join(", ");
 
 const stanzaError = (type: string, condition: string) =>
   xml("error", { type }, xml(condition, { xmlns: NS.STANZAS }));
@@ -145,6 +157,7 @@ export const createFileTransfers = ({
   newId,
   native,
   store,
+  streamOpenTimeoutMs = STREAM_OPEN_TIMEOUT_MS,
 }: {
   connection: FileTransferConnection;
   sink: FileTransferSink;
@@ -153,6 +166,7 @@ export const createFileTransfers = ({
   /** Rust. Sem ele, só IBB (como nos testes antigos e no navegador). */
   native?: TransferNative;
   store?: IncomingFileStore;
+  streamOpenTimeoutMs?: number;
 }) => {
   const rust = native ?? UNAVAILABLE_NATIVE;
   const hasNative = !!native;
@@ -179,6 +193,26 @@ export const createFileTransfers = ({
       })
     : undefined;
   const ibbReceiver = fileReceiver ?? memoryReceiver;
+  const log = (sid: string, text: string) => sink.onTransferLog?.(`${sid}: ${text}`);
+
+  /** Aceito e nada abriu no prazo: falha na tela em vez de 0% para sempre. */
+  const openDeadlines = new Map<string, ReturnType<typeof setTimeout>>();
+  const expireAccepted = (sid: string) => {
+    openDeadlines.delete(sid);
+    if (!acceptedSi.delete(sid)) return;
+    ibbReceiver.cancel(sid);
+    log(sid, `nada abriu em ${streamOpenTimeoutMs} ms depois do aceite`);
+    sink.onFileFailed?.(sid, NOT_ARRIVED);
+  };
+  const watchStreamOpen = (sid: string) =>
+    openDeadlines.set(
+      sid,
+      setTimeout(() => expireAccepted(sid), streamOpenTimeoutMs),
+    );
+  const markStreamOpened = (sid: string) => {
+    clearTimeout(openDeadlines.get(sid));
+    openDeadlines.delete(sid);
+  };
 
   const waitDecision = (sid: string) =>
     new Promise<boolean>((resolve) => {
@@ -224,17 +258,25 @@ export const createFileTransfers = ({
     const offer = parseSiOffer(iq);
     if (!offer) return stanzaError("modify", "bad-request");
     // Sem Rust não há socket: só o IBB.
-    const methods = chooseAcceptMethods(parseSiOfferMethods(iq)).filter(
-      (m) => hasNative || m === IBB_NS,
+    const offered = parseSiOfferMethods(iq);
+    log(
+      offer.sid,
+      `oferta de ${offer.from}, ${offer.name} (${formatBytes(offer.size)}), métodos ${offered.join(" ")}`,
     );
+    const methods = chooseAcceptMethods(offered).filter((m) => hasNative || m === IBB_NS);
     if (methods.length === 0) return stanzaError("cancel", "not-acceptable");
     const { supportsIbb: _ibb, ...data } = offer;
     offers.set(offer.sid, data);
     const accepted = await decide(data);
     preAccepted.delete(offer.sid);
-    if (!accepted) return stanzaError("cancel", "forbidden");
+    if (!accepted) {
+      log(offer.sid, "recusada");
+      return stanzaError("cancel", "forbidden");
+    }
     ibbReceiver.expect({ sid: data.sid, from: data.from, size: data.size, name: data.name });
     acceptedSi.set(data.sid, data);
+    watchStreamOpen(data.sid);
+    log(offer.sid, `aceita com ${methods.join(" ")}`);
     return buildSiAccept(methods);
   };
 
@@ -249,7 +291,12 @@ export const createFileTransfers = ({
       .catch(() => undefined);
     const host = index === undefined ? undefined : request.streamhosts[index];
     // Nenhum respondeu: erro, e o remetente ainda pode tentar o IBB (a oferta continua aceita).
-    if (!host) return stanzaError("cancel", "item-not-found");
+    if (!host) {
+      log(offer.sid, `streamhosts ${describeHosts(request.streamhosts)}: nenhum conectou`);
+      return stanzaError("cancel", "item-not-found");
+    }
+    log(offer.sid, `SOCKS5 por ${describeHosts([host])}`);
+    markStreamOpened(offer.sid);
     acceptedSi.delete(offer.sid);
     ibbReceiver.cancel(offer.sid);
     streaming.add(offer.sid);
@@ -263,6 +310,7 @@ export const createFileTransfers = ({
       })
       .then((path) => sink.onFileSaved?.(offer.sid, path))
       .catch((error: Error) => {
+        log(offer.sid, `SOCKS5 falhou: ${error.message}`);
         if (streaming.has(offer.sid))
           sink.onFileFailed?.(offer.sid, error.message || "A transferência foi interrompida.");
       })
@@ -275,6 +323,8 @@ export const createFileTransfers = ({
     if (!packet) return stanzaError("modify", "bad-request");
     const result = ibbReceiver.handle(packet);
     if (packet.kind === "open" && result === "ok") {
+      log(packet.sid, "IBB aberto");
+      markStreamOpened(packet.sid);
       acceptedSi.delete(packet.sid);
       sink.onFileMethod?.(packet.sid, "ibb");
     }

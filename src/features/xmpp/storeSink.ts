@@ -102,6 +102,7 @@ export const createStoreSink = (): SessionSink => {
     onFileFailed,
     onFileMethod,
     onFileResume,
+    onTransferLog: (line) => void platform.writeLog("ARQUIVO", line).catch(() => undefined),
     onDeliveryError: (id, from, condition) =>
       console.warn("[XMPP] entrega recusada", { id, from, condition }),
   };

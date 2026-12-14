@@ -1,3 +1,4 @@
+mod app_log;
 mod bring_to_front;
 mod credentials;
 mod downloads;
@@ -90,6 +91,7 @@ pub fn run() {
             file_access::reveal_file,
             file_access::copy_file,
             open_with::open_with,
+            app_log::write_log,
         ])
         .setup(|app| {
             tray::setup(app.handle())?;

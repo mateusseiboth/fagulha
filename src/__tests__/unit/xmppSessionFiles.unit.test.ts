@@ -7,6 +7,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { parse } from "ltx";
 import type { Element } from "@xmpp/xml";
 import { IBB_NS, SI_NS } from "@core/xmpp/stanzas/fileTransfer";
+import { BYTESTREAMS_NS } from "@core/xmpp/stanzas/bytestreams";
 import {
   createXmppSession,
   type IqSetHandler,
@@ -32,6 +33,8 @@ const makeSink = () => {
     onFileOffer: mock(noop),
     onFileProgress: mock(noop),
     onFileReceived: mock(noop),
+    onFileFailed: mock(noop),
+    onTransferLog: mock(noop),
   };
   return sink;
 };
@@ -61,8 +64,10 @@ const makeSession = (
   conn: ReturnType<typeof makeConnection>,
   sink = makeSink(),
   resources: Record<string, string[]> = {},
+  extra: Partial<Parameters<typeof createXmppSession>[0]> = {},
 ) =>
   createXmppSession({
+    ...extra,
     connection: conn.connection,
     sink,
     nick: "Marcos",
@@ -182,5 +187,71 @@ describe("recebimento", () => {
         )
       ).name,
     ).toBe("error");
+  });
+});
+
+const OFERTA_SPARK = `<iq type="set" id="o2" from="bia@q/spark"><si xmlns="${SI_NS}" id="sy" mime-type="image/png" profile="http://jabber.org/protocol/si/profile/file-transfer"><file xmlns="http://jabber.org/protocol/si/profile/file-transfer" name="image_ll.png" size="3"/><feature xmlns="http://jabber.org/protocol/feature-neg"><x xmlns="jabber:x:data" type="form"><field var="stream-method"><option><value>${BYTESTREAMS_NS}</value></option><option><value>${IBB_NS}</value></option></field></x></feature></si></iq>`;
+
+const STREAMHOSTS = `<iq type="set" id="b1" from="bia@q/spark"><query xmlns="${BYTESTREAMS_NS}" sid="sy" mode="tcp"><streamhost jid="bia@q/spark" host="192.168.0.7" port="7777"/><streamhost jid="proxy.q" host="192.0.2.20" port="7777"/></query></iq>`;
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Rust falso: nenhum streamhost conecta. */
+const unreachableNative = () =>
+  ({
+    connect: mock(async () => {
+      throw new Error("Nenhum caminho direto respondeu.");
+    }),
+    receive: mock(async () => "/tmp/x"),
+    cancel: mock(async () => {}),
+  }) as unknown as NonNullable<Parameters<typeof createXmppSession>[0]["transferNative"]>;
+
+describe("recebimento que não chega", () => {
+  const autoAccepting = (extra: Partial<Parameters<typeof createXmppSession>[0]>) => {
+    const conn = makeConnection();
+    const sink = makeSink();
+    const session = makeSession(conn, sink, {}, { streamOpenTimeoutMs: 20, ...extra });
+    sink.onFileOffer = (offer) => session.respondToOffer(offer.sid, true);
+    return { conn, sink };
+  };
+
+  test("aceito e nada abre no prazo: falha com aviso em vez de ficar em 0% para sempre", async () => {
+    const { conn, sink } = autoAccepting({});
+    await conn.deliverIq(OFERTA);
+    await wait(40);
+    expect(sink.onFileFailed).toHaveBeenCalledWith(
+      "sx",
+      "O arquivo não chegou. Peça para enviar de novo.",
+    );
+    const atrasado = await conn.deliverIq(
+      `<iq type="set" from="bia@q/spark"><open xmlns="${IBB_NS}" sid="sx" block-size="4096"/></iq>`,
+    );
+    expect(atrasado.name).toBe("error");
+  });
+
+  test("IBB aberto dentro do prazo não falha", async () => {
+    const { conn, sink } = autoAccepting({});
+    await conn.deliverIq(OFERTA);
+    await conn.deliverIq(
+      `<iq type="set" from="bia@q/spark"><open xmlns="${IBB_NS}" sid="sx" block-size="4096"/></iq>`,
+    );
+    await wait(40);
+    expect(sink.onFileFailed).not.toHaveBeenCalled();
+  });
+
+  test("o log conta a oferta, os streamhosts que não conectaram e a falha", async () => {
+    const { conn, sink } = autoAccepting({ transferNative: unreachableNative() });
+    await conn.deliverIq(OFERTA_SPARK);
+    expect((await conn.deliverIq(STREAMHOSTS)).name).toBe("error");
+    await wait(40);
+    const linhas = (sink.onTransferLog as ReturnType<typeof mock>).mock.calls.map(([l]) => l);
+    expect(linhas).toEqual([
+      expect.stringMatching(
+        /^sy: oferta de bia@q\/spark, image_ll\.png \(3 B\), métodos .*bytestreams.*ibb/,
+      ),
+      expect.stringMatching(/^sy: aceita com .*bytestreams/),
+      "sy: streamhosts 192.168.0.7:7777 (bia@q/spark), 192.0.2.20:7777 (proxy.q): nenhum conectou",
+      "sy: nada abriu em 20 ms depois do aceite",
+    ]);
   });
 });

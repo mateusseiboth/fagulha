@@ -151,6 +151,8 @@ export interface Platform {
   /** Consulta o `latest.json`. `undefined`: já está na versão mais nova (ou no navegador). */
   checkUpdate(): Promise<AvailableUpdate | undefined>;
   relaunch(): Promise<void>;
+  /** Diagnóstico no `fagulha.log` do app (no navegador: console). */
+  writeLog(tag: string, line: string): Promise<void>;
 }
 
 const currentOs = desktopOsOf(navigator.userAgent);
@@ -246,6 +248,7 @@ const createTauriPlatform = (): Platform => ({
     };
   },
   relaunch: () => relaunch(),
+  writeLog: (tag, line) => invoke("write_log", { tag, line }),
 });
 
 /** No navegador a ociosidade é a da aba: serve para desenvolver a tela, não para produção. */
@@ -305,6 +308,7 @@ const createBrowserPlatform = (): Platform => {
     appVersion: async () => undefined,
     checkUpdate: async () => undefined,
     relaunch: async () => window.location.reload(),
+    writeLog: async (tag, line) => console.info(`[${tag}] ${line}`),
   };
 };
 

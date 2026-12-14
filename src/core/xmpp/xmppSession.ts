@@ -113,6 +113,8 @@ export interface SessionOptions {
   transferNative?: TransferNative;
   /** Onde o IBB recebido é gravado. Sem ele, junta na memória. */
   incomingFiles?: IncomingFileStore;
+  /** Prazo para o SOCKS5 ou o IBB abrir depois de aceitar um arquivo (testes encurtam). */
+  streamOpenTimeoutMs?: number;
   newId?: () => string;
   now?: () => number;
 }
@@ -202,6 +204,7 @@ export const createXmppSession = (options: SessionOptions) => {
     newId,
     ...(options.transferNative ? { native: options.transferNative } : {}),
     ...(options.incomingFiles ? { store: options.incomingFiles } : {}),
+    ...(options.streamOpenTimeoutMs ? { streamOpenTimeoutMs: options.streamOpenTimeoutMs } : {}),
   });
 
   const parseContext = { me: connection.me, now, nickIn: (room: string) => roomNicks.get(room) };

@@ -56,16 +56,8 @@ mod platform {
         }
     }
 
-    /// Erro aqui não aparece na tela: fica no log do app para dar para investigar no Windows.
     fn log_error(app: &AppHandle, message: &str) {
-        use std::io::Write;
-        let Ok(dir) = app.path().app_log_dir() else { return };
-        let _ = std::fs::create_dir_all(&dir);
-        let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("fagulha.log")) else {
-            return;
-        };
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-        let _ = writeln!(file, "{now} [ÍCONE] {message}");
+        crate::app_log::append(app, "ÍCONE", message);
     }
 
     fn apply_badge(app: &AppHandle) {
