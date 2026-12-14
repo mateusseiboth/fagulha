@@ -123,5 +123,29 @@ const SANITIZE_SCHEMA = {
 /** O HTML vira elemento (`rehypeRaw`) e só então é limpo: a ordem importa. */
 export const REHYPE_PLUGINS: PluggableList = [rehypeRaw, [rehypeSanitize, SANITIZE_SCHEMA]];
 
+const TABLE_ROW = /^\s*\|/;
+
+/** Linha de alinhamento da tabela (`| :--- | ---: |`): só `|`, `:`, `-` e espaço, com `|`. */
+const isTableDelimiter = (line: string) =>
+  line.includes("|") && line.includes("-") && /^[\s|:-]+$/.test(line);
+
+const startsTable = (lines: string[], i: number) =>
+  TABLE_ROW.test(lines[i] ?? "") && isTableDelimiter(lines[i + 1] ?? "");
+
+const needsGapBefore = (lines: string[], i: number) =>
+  startsTable(lines, i) &&
+  i > 0 &&
+  (lines[i - 1] ?? "").trim() !== "" &&
+  !TABLE_ROW.test(lines[i - 1] ?? "");
+
+/**
+ * Tabela colada na linha de cima (sem linha em branco) vira continuação do parágrafo ou do item
+ * de lista e aparece como texto. No chat ninguém lembra da linha em branco: ela entra sozinha.
+ */
+export const separateTables = (text: string) => {
+  const lines = text.split("\n");
+  return lines.map((line, i) => (needsGapBefore(lines, i) ? `\n${line}` : line)).join("\n");
+};
+
 /** Prévia (lista lateral, notificação) não pode entregar o spoiler. */
 export const hideSpoilers = (text: string) => text.replace(/\|\|[^|\n]+\|\|/g, "[spoiler]");

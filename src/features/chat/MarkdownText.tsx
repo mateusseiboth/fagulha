@@ -1,7 +1,12 @@
 import { useState, type KeyboardEvent, type ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";
 import type { Element, ElementContent } from "hast";
-import { MARKDOWN_PLUGINS, REHYPE_PLUGINS, SPOILER_ELEMENT } from "@core/chat/markdown";
+import {
+  MARKDOWN_PLUGINS,
+  REHYPE_PLUGINS,
+  separateTables,
+  SPOILER_ELEMENT,
+} from "@core/chat/markdown";
 import { cn } from "@lib/cn";
 import { platform } from "@lib/platform";
 import { CodeBlock } from "@features/chat/CodeBlock";
@@ -146,7 +151,7 @@ export const MarkdownText = ({ text }: { text: string }) => (
       rehypePlugins={REHYPE_PLUGINS}
       components={COMPONENTS}
     >
-      {text}
+      {separateTables(text)}
     </Markdown>
   </div>
 );
