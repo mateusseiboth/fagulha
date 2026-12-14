@@ -3,7 +3,8 @@
  * para a sessão e responde quem o Fagulha é (disco#info e versão), que é como o Dino e o Spark
  * descobrem que do outro lado tem um Fagulha.
  *
- * Sem TLS de propósito (decisão do dono do servidor): `ws://` e login só por SCRAM-SHA-1.
+ * Na rede da empresa sem TLS (decisão do dono do servidor): `ws://`. Por fora, `wss://` do túnel
+ * da Cloudflare (`@core/xmpp/serviceAddress`). Login só por SCRAM-SHA-1 nos dois casos.
  */
 import { client, type XmppClient } from "@xmpp/client";
 import { xml } from "@xmpp/xml";

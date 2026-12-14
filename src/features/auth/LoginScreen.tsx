@@ -86,7 +86,10 @@ export const LoginScreen = () => {
         </button>
         {showServer ? (
           <div className="flex flex-col gap-4 rounded-2xl border border-ink-750 bg-ink-850/60 p-4">
-            <Field label="Endereço do servidor">
+            <Field
+              label="Endereço do servidor"
+              hint="Fora da empresa, use o endereço wss:// passado pelo suporte."
+            >
               <Input
                 value={account.service}
                 onChange={(e) => update({ service: e.target.value.trim() })}

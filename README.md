@@ -9,6 +9,9 @@ Mensageiro desktop (Windows e Linux) para o Openfire da empresa, compatível com
 
 - Login XMPP por WebSocket com **SCRAM-SHA-1** (nunca PLAIN: o servidor não tem TLS), login
   automático com a senha no cofre do sistema (Secret Service / Credential Manager).
+- Endereço do servidor configurável no login (botão "Servidor"): `ws://192.0.2.20:7070/ws/` na
+  rede da empresa, `wss://` de um túnel (Cloudflare) por fora. Só o host vira `wss://<host>/ws/`.
+  Por fora, figurinha, imagem inline e avatar funcionam (vão no WebSocket); arquivo só pelo IBB.
 - Contatos por grupo compartilhado, com presença (grupo fechado continua fechado ao reabrir o app);
   conversas; salas favoritas (formato do Spark e
   do Dino).

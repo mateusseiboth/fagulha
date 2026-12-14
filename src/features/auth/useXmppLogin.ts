@@ -1,6 +1,7 @@
 /** Login, login automático (senha do cofre do sistema) e saída. */
 import { useMutation } from "@tanstack/react-query";
 import { platform } from "@lib/platform";
+import { normalizeServiceAddress } from "@core/xmpp/serviceAddress";
 import { useAccountStore, type SavedAccount } from "@stores/useAccountStore";
 import { useChatStore } from "@stores/useChatStore";
 import { changeXmppPassword, connectXmpp, disconnectXmpp } from "@features/xmpp/xmppRuntime";
@@ -8,6 +9,13 @@ import { changeXmppPassword, connectXmpp, disconnectXmpp } from "@features/xmpp/
 const accountKey = (a: SavedAccount) => `${a.username}@${a.domain}`;
 
 const buildResource = () => `fagulha-${crypto.randomUUID().slice(0, 6)}`;
+
+const requireServiceAddress = (account: SavedAccount): SavedAccount => {
+  const service = normalizeServiceAddress(account.service);
+  if (!service)
+    throw new Error("Endereço do servidor inválido. Exemplo: wss://chat.empresa.com.br/ws/");
+  return { ...account, service };
+};
 
 const connect = (account: SavedAccount, password: string) =>
   connectXmpp({
@@ -21,7 +29,14 @@ const connect = (account: SavedAccount, password: string) =>
 
 export const useXmppLogin = () =>
   useMutation({
-    mutationFn: async ({ account, password }: { account: SavedAccount; password: string }) => {
+    mutationFn: async ({
+      account: typed,
+      password,
+    }: {
+      account: SavedAccount;
+      password: string;
+    }) => {
+      const account = requireServiceAddress(typed);
       await connect(account, password);
       useAccountStore.getState().setSaved(account);
       if (account.remember) await platform.savePassword(accountKey(account), password);
