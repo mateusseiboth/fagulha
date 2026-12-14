@@ -263,7 +263,10 @@ export const createFileTransfers = ({
       offer.sid,
       `oferta de ${offer.from}, ${offer.name} (${formatBytes(offer.size)}), métodos ${offered.join(" ")}`,
     );
-    const methods = chooseAcceptMethods(offered).filter((m) => hasNative || m === IBB_NS);
+    const fromFagulha = preAccepted.get(offer.sid) === offer.from;
+    const methods = chooseAcceptMethods(offered, { fromFagulha }).filter(
+      (m) => hasNative || m === IBB_NS,
+    );
     if (methods.length === 0) return stanzaError("cancel", "not-acceptable");
     const { supportsIbb: _ibb, ...data } = offer;
     offers.set(offer.sid, data);

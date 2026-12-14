@@ -1,6 +1,6 @@
 [package]
 name = "fagulha"
-version = "0.2.2"
+version = "0.2.3"
 description = "Fagulha: mensagens XMPP compatíveis com o Dino, com WhatsApp e Telegram à parte"
 edition = "2021"
 

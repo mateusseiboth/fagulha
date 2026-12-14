@@ -192,6 +192,9 @@ describe("recebimento", () => {
 
 const OFERTA_SPARK = `<iq type="set" id="o2" from="bia@q/spark"><si xmlns="${SI_NS}" id="sy" mime-type="image/png" profile="http://jabber.org/protocol/si/profile/file-transfer"><file xmlns="http://jabber.org/protocol/si/profile/file-transfer" name="image_ll.png" size="3"/><feature xmlns="http://jabber.org/protocol/feature-neg"><x xmlns="jabber:x:data" type="form"><field var="stream-method"><option><value>${BYTESTREAMS_NS}</value></option><option><value>${IBB_NS}</value></option></field></x></feature></si></iq>`;
 
+/** Spark com o IBB desligado: só SOCKS5. */
+const OFERTA_SO_SOCKS5 = OFERTA_SPARK.replace(`<option><value>${IBB_NS}</value></option>`, "");
+
 const STREAMHOSTS = `<iq type="set" id="b1" from="bia@q/spark"><query xmlns="${BYTESTREAMS_NS}" sid="sy" mode="tcp"><streamhost jid="bia@q/spark" host="192.168.0.7" port="7777"/><streamhost jid="proxy.q" host="192.0.2.20" port="7777"/></query></iq>`;
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -239,15 +242,27 @@ describe("recebimento que não chega", () => {
     expect(sink.onFileFailed).not.toHaveBeenCalled();
   });
 
+  test("Spark oferece SOCKS5 e IBB: o aceite lista só IBB (com os dois ele nunca abre nada)", async () => {
+    const { conn } = autoAccepting({ transferNative: unreachableNative() });
+    const aceite = await conn.deliverIq(OFERTA_SPARK);
+    const metodos = aceite
+      .getChild("feature")
+      ?.getChild("x")
+      ?.getChild("field")
+      ?.getChildren("value")
+      .map((v) => v.getText());
+    expect(metodos).toEqual([IBB_NS]);
+  });
+
   test("o log conta a oferta, os streamhosts que não conectaram e a falha", async () => {
     const { conn, sink } = autoAccepting({ transferNative: unreachableNative() });
-    await conn.deliverIq(OFERTA_SPARK);
+    await conn.deliverIq(OFERTA_SO_SOCKS5);
     expect((await conn.deliverIq(STREAMHOSTS)).name).toBe("error");
     await wait(40);
     const linhas = (sink.onTransferLog as ReturnType<typeof mock>).mock.calls.map(([l]) => l);
     expect(linhas).toEqual([
       expect.stringMatching(
-        /^sy: oferta de bia@q\/spark, image_ll\.png \(3 B\), métodos .*bytestreams.*ibb/,
+        /^sy: oferta de bia@q\/spark, image_ll\.png \(3 B\), métodos .*bytestreams$/,
       ),
       expect.stringMatching(/^sy: aceita com .*bytestreams/),
       "sy: streamhosts 192.168.0.7:7777 (bia@q/spark), 192.0.2.20:7777 (proxy.q): nenhum conectou",

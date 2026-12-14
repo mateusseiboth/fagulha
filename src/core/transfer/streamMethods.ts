@@ -1,7 +1,9 @@
 /**
  * Por onde o arquivo vai. Envio: SOCKS5 (direto, depois proxy do Openfire) e IBB por último.
- * Recebimento: aceita tudo o que conhecemos, na nossa ordem; o Smack (Spark) só tenta o IBB
- * depois de um SOCKS5 que falhou se o aceite listar os dois.
+ * Recebimento: só IBB quando a oferta traz IBB. O Smack (Spark) que recebe SOCKS5 + IBB no aceite
+ * tenta o SOCKS5, não chega a mandar os streamhosts e não cai para o IBB (fagulha.log,
+ * 2026-12-14); o Dino aceita só IBB pelo mesmo motivo. Outro Fagulha (SI depois do `unreachable`
+ * do modo nativo) mantém o SOCKS5, que pelo proxy liga redes diferentes.
  */
 import { BYTESTREAMS_NS, type Streamhost } from "@core/xmpp/stanzas/bytestreams";
 import { IBB_NS } from "@core/xmpp/stanzas/fileTransfer";
@@ -10,8 +12,14 @@ export const SUPPORTED_METHODS: readonly string[] = [BYTESTREAMS_NS, IBB_NS];
 
 export type TransferMethod = "native" | "direct" | "proxy" | "ibb";
 
-export const chooseAcceptMethods = (offered: readonly string[]) =>
-  SUPPORTED_METHODS.filter((method) => offered.includes(method));
+export const chooseAcceptMethods = (
+  offered: readonly string[],
+  { fromFagulha }: { fromFagulha: boolean },
+) => {
+  const known = SUPPORTED_METHODS.filter((method) => offered.includes(method));
+  if (fromFagulha || !known.includes(IBB_NS)) return known;
+  return [IBB_NS];
+};
 
 /** Sem caminho no disco o Rust não tem o que ler: só o IBB, que lê pela página. */
 export const planSendMethods = (accepted: readonly string[], { hasPath }: { hasPath: boolean }) =>
