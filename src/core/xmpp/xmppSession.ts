@@ -6,6 +6,7 @@
  * stanzas ficam nos módulos próprios; aqui só se compõe.
  */
 import { buildForwardFallback } from "@core/chat/forward";
+import { hideSpoilers } from "@core/chat/markdown";
 import { originalIdOf } from "@core/chat/messageEdit";
 import { referenceIdOf } from "@core/chat/messageReactions";
 import { createStickerPubsub } from "@core/stickers/stickerPubsub";
@@ -172,7 +173,8 @@ const HISTORY_TARGET: Record<ConversationKind, (id: string) => { with?: string; 
 const QUOTE_BY_KIND: {
   [K in ChatContent["kind"]]: (c: Extract<ChatContent, { kind: K }>) => string;
 } = {
-  text: (c) => c.text,
+  // O spoiler citado não pode aparecer aberto no Dino e no Spark.
+  text: (c) => hideSpoilers(c.text),
   sticker: () => "[figurinha]",
   event: () => "[efeito]",
   // O Dino cita arquivo pelo nome.

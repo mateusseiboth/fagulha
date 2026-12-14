@@ -6,6 +6,7 @@ import { claimEntrance } from "@core/chat/entrance";
 import { isForwardable } from "@core/chat/forward";
 import { isEditable, isEdited } from "@core/chat/messageEdit";
 import { isRetracted } from "@core/chat/messageReactions";
+import { hideSpoilers } from "@core/chat/markdown";
 import type { ChatMessage } from "@core/xmpp/stanzas/message";
 import { Avatar } from "@components/ui/Avatar";
 import { cn } from "@lib/cn";
@@ -34,7 +35,7 @@ const CONTENT_VIEWS: {
     message: ChatMessage,
   ) => React.ReactNode;
 } = {
-  text: (c) => <RichText text={c.text} />,
+  text: (c) => <RichText text={c.text} flavor="markdown" />,
   sticker: (c) => <StickerView sticker={c.sticker} />,
   event: (c) => <span className="italic opacity-80">{EVENT_LABEL[c.event]}</span>,
   file: (c, m) => <FileCard file={c} conversationId={m.conversationId} />,
@@ -173,7 +174,9 @@ export const MessageBubble = memo(
                     : "border-brand-400 bg-well text-ink-300",
                 )}
               >
-                <p className="line-clamp-3 whitespace-pre-wrap">{message.replyTo.quote}</p>
+                <p className="line-clamp-3 whitespace-pre-wrap">
+                  {hideSpoilers(message.replyTo.quote)}
+                </p>
               </div>
             ) : null}
             {message.forwardedFrom && !retracted ? (

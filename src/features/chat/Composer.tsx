@@ -31,6 +31,8 @@ import { sendFiles } from "@features/transfer/fileActions";
 import { useEffectiveEncryption } from "@features/chat/useEffectiveEncryption";
 import { useSendMessage } from "@features/chat/useSendMessage";
 import { SpellTextarea } from "@features/spelling/SpellTextarea";
+import { SlashMenu } from "@features/chat/SlashMenu";
+import { useSlashMenu } from "@features/chat/useSlashMenu";
 import { displayNameOf } from "@features/xmpp/storeSink";
 import { getSession } from "@features/xmpp/xmppRuntime";
 
@@ -116,6 +118,7 @@ export const Composer = ({
   const typing = useTypingNotifier(conversationId, kind);
   const { encrypted } = useEffectiveEncryption(conversationId, kind);
   const queryClient = useQueryClient();
+  const slashMenu = useSlashMenu({ text, setText, textareaRef });
 
   // Trocar de conversa remonta o Composer (key no ChatPane): o painel começa fechado e o texto
   // volta do rascunho daquela conversa.
@@ -189,6 +192,7 @@ export const Composer = ({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (slashMenu.onKeyDown(event)) return;
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
     event.preventDefault();
     submit();
@@ -244,6 +248,14 @@ export const Composer = ({
       ) : null}
 
       <div className="relative flex items-end gap-1 rounded-3xl border border-ink-750 bg-ink-850 p-1.5 shadow-lg shadow-black/20 focus-within:border-brand-500/60">
+        {slashMenu.open ? (
+          <SlashMenu
+            items={slashMenu.items}
+            activeIndex={slashMenu.activeIndex}
+            onPick={slashMenu.pick}
+            onHover={slashMenu.hover}
+          />
+        ) : null}
         <div ref={panel === "expressions" ? panelRef : undefined} className="relative">
           <IconButton
             active={panel === "expressions"}
@@ -313,6 +325,7 @@ export const Composer = ({
             typing.notify();
           }}
           onKeyDown={onKeyDown}
+          onSelect={slashMenu.onSelect}
           onPaste={onPaste}
           placeholder={encrypted ? "Mensagem cifrada" : "Mensagem"}
           wrapperClassName="flex-1"
@@ -338,8 +351,8 @@ export const Composer = ({
         </button>
       </div>
       <p className="mt-1.5 px-3 text-[11px] text-ink-600">
-        Enter envia · Shift+Enter quebra linha · Ctrl+V cola imagem · botão direito na palavra
-        sublinhada mostra sugestões
+        Enter envia · Shift+Enter quebra linha · / formata o texto · Ctrl+V cola imagem · botão
+        direito na palavra sublinhada mostra sugestões
       </p>
     </div>
   );

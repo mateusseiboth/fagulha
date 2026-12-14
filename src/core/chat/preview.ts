@@ -1,6 +1,7 @@
 /** Textos de tela derivados do conteúdo: prévia de uma linha, rótulos de presença e erro de login. */
 import type { ChatContent } from "@core/chat/chatContent";
 import type { DinoEvent } from "@core/dino/dinoContent";
+import { hideSpoilers } from "@core/chat/markdown";
 import type { ContactShow } from "@core/xmpp/stanzas/presence";
 
 const EVENT_PREVIEW: Record<DinoEvent, string> = {
@@ -13,8 +14,7 @@ const PREVIEW_BY_KIND: {
   [K in ChatContent["kind"]]: (c: Extract<ChatContent, { kind: K }>) => string;
 } = {
   text: (c) =>
-    c.text
-      .replace(/```\w*\n[\s\S]*?```/g, "[código]")
+    hideSpoilers(c.text.replace(/```\w*\n[\s\S]*?```/g, "[código]"))
       .replace(/\s+/g, " ")
       .trim(),
   sticker: () => "Figurinha",

@@ -22,6 +22,13 @@ Mensageiro desktop (Windows e Linux) para o Openfire da empresa, compatível com
   criptografia. Os demais mandam aberto, sem a opção, e leem normalmente o que chega cifrado.
 - Resposta a mensagem (XEP-0461, com o mesmo fallback do Dino), blocos de código com realce,
   links clicáveis.
+- **Markdown completo** (GFM) nas conversas da empresa: títulos, negrito, itálico, tachado, código,
+  citação, listas, lista de tarefas, tabela, link e linha divisória. `||texto||` é spoiler,
+  revelado no clique (na prévia, na notificação e na citação aparece `[spoiler]`). Digitar `/` no
+  começo da linha ou depois de espaço abre o menu de formatação (setas, Enter/Tab, Esc);
+  Ctrl+B e Ctrl+I envolvem a seleção. HTML também vale (`<u>`, `<details>`, `<img>`…), limpo
+  pelo sanitizador: script, atributo de evento, `javascript:`, `style` e `iframe` não passam. Dino e Spark recebem
+  o markdown como texto puro; WhatsApp e Telegram continuam em texto simples.
 - **Encaminhar**: seleciona mensagens (texto, código, figurinha) e manda para uma ou mais conversas,
   marcadas "Encaminhada de Fulano". O Spark recebe a etiqueta como primeira linha do texto; arquivo
   não se encaminha.
