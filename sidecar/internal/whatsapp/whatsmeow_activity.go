@@ -1,6 +1,7 @@
 package whatsapp
 
 import (
+	"context"
 	"log"
 	"time"
 
@@ -209,12 +210,33 @@ func (c *whatsmeowClient) onAppState(evt *events.AppState) {
 	c.currentListener().OnStickersChanged()
 }
 
-// announceAvailable: without it WhatsApp sends neither presence nor typing of the contacts.
-func (c *whatsmeowClient) announceAvailable() {
+// presences: WhatsApp only knows online or not; away and busy both hide the online mark.
+var presences = map[bool]types.Presence{
+	true:  types.PresenceAvailable,
+	false: types.PresenceUnavailable,
+}
+
+func presenceOf(available bool) types.Presence {
+	return presences[available]
+}
+
+func (c *whatsmeowClient) isAvailable() bool {
+	return c.available.Load()
+}
+
+// SetAvailable remembers the choice and announces it now when connected. While unavailable WhatsApp
+// sends neither presence nor typing of the contacts, as with its own apps in the background.
+func (c *whatsmeowClient) SetAvailable(_ context.Context, available bool) error {
+	c.available.Store(available)
+	c.announcePresence()
+	return nil
+}
+
+func (c *whatsmeowClient) announcePresence() {
 	if !c.isOnline() {
 		return
 	}
-	if err := c.current().SendPresence(c.lifetime, types.PresenceAvailable); err != nil {
+	if err := c.current().SendPresence(c.lifetime, presenceOf(c.isAvailable())); err != nil {
 		log.Printf("[SERVICE] erro ao anunciar presença no WhatsApp: %v", err)
 	}
 }

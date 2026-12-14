@@ -58,12 +58,37 @@ export interface AlertMessage {
   timestamp: number;
 }
 
+/**
+ * Quem reagiu ou apagou: "me" (eu, de qualquer aparelho), "peer" (o contato da conversa direta) ou,
+ * na sala, o JID do ocupante (sala/apelido).
+ */
+export type Actor = string;
+
+/** XEP-0444: a lista inteira de reações de uma pessoa a uma mensagem (vazia tira todas). */
+export interface ReactionEvent {
+  conversationId: string;
+  targetId: string;
+  actor: Actor;
+  emojis: string[];
+  timestamp: number;
+}
+
+/** XEP-0424: o autor apagou a mensagem para todos. */
+export interface RetractionEvent {
+  conversationId: string;
+  targetId: string;
+  actor: Actor;
+  timestamp: number;
+}
+
 export type ChatState = "active" | "composing" | "paused" | "inactive" | "gone";
 export type Marker = "received" | "displayed" | "acknowledged";
 
 export type IncomingStanza =
   | { kind: "message"; message: ChatMessage; queryId?: string }
   | { kind: "alert"; alert: AlertMessage }
+  | { kind: "reaction"; reaction: ReactionEvent }
+  | { kind: "retraction"; retraction: RetractionEvent }
   | { kind: "chatState"; from: string; state: ChatState }
   | { kind: "marker"; conversationId: string; mine: boolean; id: string; marker: Marker }
   | { kind: "error"; id?: string; from?: string; condition: string }
@@ -144,6 +169,55 @@ export const buildOutgoingMessage = ({
     xml("active", { xmlns: NS.CHAT_STATES }),
     ...buildReplyElements(reply),
     ...buildForwardElements(forward),
+  );
+
+/** XEP-0444: sem corpo; `store` para o servidor guardar no histórico e entregar offline. */
+export const buildReactions = ({
+  id,
+  to,
+  type,
+  targetId,
+  emojis,
+}: {
+  id: string;
+  to: string;
+  type: MessageType;
+  targetId: string;
+  emojis: readonly string[];
+}) =>
+  xml(
+    "message",
+    { id, to, type },
+    xml(
+      "reactions",
+      { xmlns: NS.REACTIONS, id: targetId },
+      ...emojis.map((emoji) => xml("reaction", {}, emoji)),
+    ),
+    xml("store", { xmlns: NS.HINTS }),
+  );
+
+/** Aviso que aparece no lugar da mensagem para quem não entende o XEP-0424 (o Spark). */
+export const RETRACTED_FALLBACK = "Mensagem apagada.";
+
+/** XEP-0424 com corpo de aviso: o corpo faz o servidor guardar no histórico e o Spark avisar. */
+export const buildRetraction = ({
+  id,
+  to,
+  type,
+  targetId,
+}: {
+  id: string;
+  to: string;
+  type: MessageType;
+  targetId: string;
+}) =>
+  xml(
+    "message",
+    { id, to, type },
+    xml("retract", { xmlns: NS.RETRACT, id: targetId }),
+    xml("fallback", { xmlns: NS.FALLBACK, for: NS.RETRACT }),
+    xml("body", {}, RETRACTED_FALLBACK),
+    xml("store", { xmlns: NS.HINTS }),
   );
 
 /** XEP-0033: um stanza só, o servidor entrega para cada um. `bcc` para ninguém ver a lista. */
@@ -307,6 +381,55 @@ const readChatMessage = async (
   return { kind: "message", message, ...(envelope.queryId ? { queryId: envelope.queryId } : {}) };
 };
 
+/** Eu de qualquer aparelho; na direta, o contato; na sala, o ocupante. */
+const actorFrom = (direction: Direction, type: MessageType, from: string): Actor => {
+  if (direction === "out") return "me";
+  return type === "groupchat" ? from : "peer";
+};
+
+const readEmojis = (reactions: Element) =>
+  reactions
+    .getChildren("reaction")
+    .map((r) => r.text().trim())
+    .filter(Boolean);
+
+type Modifier =
+  | { kind: "retraction"; targetId: string }
+  | { kind: "reaction"; targetId: string; emojis: string[] };
+
+const findModifier = (el: Element): Modifier | undefined => {
+  const retractId = el.getChild("retract", NS.RETRACT)?.attrs.id;
+  if (retractId) return { kind: "retraction", targetId: retractId };
+  const reactions = el.getChild("reactions", NS.REACTIONS);
+  const targetId = reactions?.attrs.id;
+  if (!reactions || !targetId) return undefined;
+  return { kind: "reaction", targetId, emojis: readEmojis(reactions) };
+};
+
+/**
+ * Reação ou "apagar": muda uma mensagem que já existe, não vira mensagem nova. Vem antes do corpo
+ * porque o "apagar" traz um corpo de aviso.
+ */
+const readModifier = (
+  el: Element,
+  ctx: ParseContext,
+  envelope: Envelope,
+): IncomingStanza | undefined => {
+  const modifier = findModifier(el);
+  if (!modifier) return undefined;
+  const type = readType(el);
+  const direction = resolveDirection(el, type, ctx);
+  const base = {
+    conversationId: resolveConversation(el, type, direction),
+    targetId: modifier.targetId,
+    actor: actorFrom(direction, type, el.attrs.from ?? ctx.me),
+    timestamp: readDelay(el, ...envelope.delayFrom) ?? (ctx.now ?? Date.now)(),
+  };
+  return modifier.kind === "retraction"
+    ? { kind: "retraction", retraction: base }
+    : { kind: "reaction", reaction: { ...base, emojis: modifier.emojis } };
+};
+
 type StanzaReader = (
   el: Element,
   ctx: ParseContext,
@@ -337,6 +460,8 @@ const readCarbon: StanzaReader = (el, ctx) => {
   if (!isSameBare(el.attrs.from ?? ctx.me, ctx.me)) return { kind: "ignored" };
   const { forwarded, inner } = readForwardedMessage(wrapper);
   if (!inner) return { kind: "ignored" };
+  const modifier = readModifier(inner, ctx, { delayFrom: [forwarded] });
+  if (modifier) return modifier;
   if (!inner.getChild("body")) return readCarbonMarker(inner, wrapper.name === "sent");
   return readChatMessage(inner, ctx, { delayFrom: [forwarded], carbon: true });
 };
@@ -345,7 +470,10 @@ const readArchived: StanzaReader = (el, ctx) => {
   const result = el.getChild("result", NS.MAM);
   if (!result) return undefined;
   const { forwarded, inner } = readForwardedMessage(result);
-  if (!inner?.getChild("body")) return { kind: "ignored" };
+  if (!inner) return { kind: "ignored" };
+  const modifier = readModifier(inner, ctx, { delayFrom: [forwarded] });
+  if (modifier) return modifier;
+  if (!inner.getChild("body")) return { kind: "ignored" };
   const archivedAt = readDelay(forwarded);
   return readChatMessage(inner, ctx, {
     delayFrom: [forwarded],
@@ -371,6 +499,8 @@ const readAlert: StanzaReader = (el, ctx) => {
     },
   };
 };
+
+const readLiveModifier: StanzaReader = (el, ctx) => readModifier(el, ctx, { delayFrom: [] });
 
 const readBody: StanzaReader = (el, ctx) => {
   if (!el.getChild("body")) return undefined;
@@ -426,6 +556,7 @@ const STANZA_READERS: readonly StanzaReader[] = [
   readCarbon,
   readArchived,
   readAlert,
+  readLiveModifier,
   readBody,
   readAttention,
   readMarker,

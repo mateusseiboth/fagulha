@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"reflect"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"go.mau.fi/whatsmeow"
@@ -47,6 +48,9 @@ type whatsmeowClient struct {
 	media     *mediaStore
 	stickers  *stickerStore
 	downloads *http.Client
+
+	// available starts false: nobody sees me online before the app says I am at the computer.
+	available atomic.Bool
 
 	mu       sync.RWMutex
 	client   *whatsmeow.Client
@@ -317,7 +321,7 @@ func (c *whatsmeowClient) buildEventHandlers() map[reflect.Type]func(any) {
 	bind(handlers, c.onMute)
 	bind(handlers, c.onArchive)
 	bind(handlers, c.onAppState)
-	bind(handlers, func(*events.PushNameSetting) { go c.announceAvailable() })
+	bind(handlers, func(*events.PushNameSetting) { go c.announcePresence() })
 	return handlers
 }
 
@@ -406,7 +410,7 @@ func titleHintOf(info types.MessageInfo) string {
 
 func (c *whatsmeowClient) onConnected(*events.Connected) {
 	c.currentListener().OnConnected()
-	go c.announceAvailable()
+	go c.announcePresence()
 	go c.syncGroupNames()
 	go c.resyncAppStateOnce()
 }

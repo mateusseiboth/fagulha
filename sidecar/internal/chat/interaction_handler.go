@@ -18,6 +18,9 @@ import (
 type Interactor interface {
 	// SubscribePresence asks for online/last seen updates of a person; a no-op for groups.
 	SubscribePresence(ctx context.Context, chatID string) error
+	// SetAvailable says whether I am at the computer: only then contacts see me online. It is
+	// remembered while disconnected and announced on every connection.
+	SetAvailable(ctx context.Context, available bool) error
 	SendTyping(ctx context.Context, chatID string, state domain.TypingState) error
 	// React puts my reaction on msg; an empty emoji removes it.
 	React(ctx context.Context, msg domain.Message, emoji string) error
@@ -39,6 +42,10 @@ type InteractionConfig struct {
 
 type chatRefParams struct {
 	ChatID string `json:"chatId"`
+}
+
+type availabilityParams struct {
+	Available bool `json:"available"`
 }
 
 type typingParams struct {
@@ -87,6 +94,7 @@ func NewInteractionHandlers(cfg InteractionConfig) provider.HandlerMap {
 	}
 	return provider.HandlerMap{
 		"presence.subscribe": h.handleSubscribePresence,
+		"presence.set":       h.handleSetAvailable,
 		"typing.send":        h.handleTyping,
 		"messages.react":     h.handleReact,
 		"messages.delete":    h.handleDelete,
@@ -103,6 +111,18 @@ func (h *interactionHandler) handleSubscribePresence(ctx context.Context, raw js
 	}
 	if err := h.Interactor.SubscribePresence(ctx, params.ChatID); err != nil {
 		return nil, provider.Fail("Não foi possível acompanhar o status do contato.", err)
+	}
+	return struct{}{}, nil
+}
+
+// handleSetAvailable does not require a connection: the choice is announced when one opens.
+func (h *interactionHandler) handleSetAvailable(ctx context.Context, raw json.RawMessage) (any, error) {
+	params, err := protocol.DecodeParams[availabilityParams](raw)
+	if err != nil {
+		return nil, err
+	}
+	if err := h.Interactor.SetAvailable(ctx, params.Available); err != nil {
+		return nil, provider.Fail("Não foi possível atualizar o seu status.", err)
 	}
 	return struct{}{}, nil
 }

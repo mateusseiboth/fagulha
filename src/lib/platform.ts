@@ -12,8 +12,13 @@ import { drawBadgeIcon } from "@lib/badgeIcon";
 import type { Theme } from "@core/theme/theme";
 import { acceptsDrop, DROP_ZONE_ATTRIBUTE } from "@core/transfer/dropZone";
 import { fileNameOf, mimeByName } from "@core/transfer/mimeByName";
+import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { save } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { relaunch } from "@tauri-apps/plugin-process";
+import { check } from "@tauri-apps/plugin-updater";
+import { getVersion } from "@tauri-apps/api/app";
+import type { DownloadEvent } from "@core/update/updateProgress";
 const QUIT_EVENT = "fagulha://quit";
 const NOTIFICATION_CLICK_EVENT = "fagulha://notification-clicked";
 
@@ -82,6 +87,13 @@ const zoneAt = ({ x, y }: { x: number; y: number }) => {
   );
 };
 
+/** Versão nova publicada no servidor de atualização, já com a assinatura conferida ao instalar. */
+export interface AvailableUpdate {
+  version: string;
+  notes?: string;
+  downloadAndInstall(onEvent: (event: DownloadEvent) => void): Promise<void>;
+}
+
 export interface Platform {
   readonly name: "tauri" | "browser";
   readonly os: DesktopOs;
@@ -130,6 +142,15 @@ export interface Platform {
   pickFiles(): Promise<PickedFile[]> | undefined;
   /** Pergunta onde salvar e grava uma cópia. `false` se o usuário cancelou. */
   saveAs(path: string, name: string): Promise<boolean>;
+  /** Só as palavras erradas, com sugestões (dicionário pt_BR do app). No navegador: nenhuma. */
+  spellCheck(words: string[]): Promise<Record<string, string[]>>;
+  /** Abrir o Fagulha (na bandeja) ao entrar no sistema. */
+  isAutostartEnabled(): Promise<boolean>;
+  setAutostart(enabled: boolean): Promise<void>;
+  appVersion(): Promise<string | undefined>;
+  /** Consulta o `latest.json`. `undefined`: já está na versão mais nova (ou no navegador). */
+  checkUpdate(): Promise<AvailableUpdate | undefined>;
+  relaunch(): Promise<void>;
 }
 
 const currentOs = desktopOsOf(navigator.userAgent);
@@ -211,6 +232,20 @@ const createTauriPlatform = (): Platform => ({
     await invoke("copy_file", { from: path, to });
     return true;
   },
+  spellCheck: (words) => invoke<Record<string, string[]>>("spell_check", { words }),
+  isAutostartEnabled: () => isEnabled(),
+  setAutostart: (enabled) => (enabled ? enable() : disable()),
+  appVersion: () => getVersion(),
+  checkUpdate: async () => {
+    const update = await check();
+    if (!update) return undefined;
+    return {
+      version: update.version,
+      ...(update.body ? { notes: update.body } : {}),
+      downloadAndInstall: (onEvent) => update.downloadAndInstall(onEvent),
+    };
+  },
+  relaunch: () => relaunch(),
 });
 
 /** No navegador a ociosidade é a da aba: serve para desenvolver a tela, não para produção. */
@@ -264,6 +299,12 @@ const createBrowserPlatform = (): Platform => {
     onFileDrop: () => () => {},
     openUrl: async (url) => void window.open(url, "_blank", "noopener"),
     saveAs: async () => false,
+    spellCheck: async () => ({}),
+    isAutostartEnabled: async () => false,
+    setAutostart: async () => {},
+    appVersion: async () => undefined,
+    checkUpdate: async () => undefined,
+    relaunch: async () => window.location.reload(),
   };
 };
 

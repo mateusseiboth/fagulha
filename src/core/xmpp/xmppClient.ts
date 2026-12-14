@@ -45,15 +45,14 @@ const answerIdentity = (entity: XmppClient) => {
 };
 
 export const createXmppClient = (account: XmppAccount) => {
+  // A senha muda quando o usuário troca: a reconexão automática tem que usar a nova.
+  let password = account.password;
   const entity = client({
     service: account.service,
     domain: account.domain,
     resource: account.resource,
     credentials: async (authenticate, mechanisms) =>
-      authenticate(
-        { username: account.username, password: account.password },
-        pickSaslMechanism(mechanisms),
-      ),
+      authenticate({ username: account.username, password }, pickSaslMechanism(mechanisms)),
   });
   // O build de navegador do xmpp.js vem sem SCRAM: o nosso (WebCrypto) entra no lugar.
   entity.saslFactory.use(ScramSha1Mechanism);
@@ -71,5 +70,10 @@ export const createXmppClient = (account: XmppAccount) => {
     onIqSet: (ns, name, handler) => entity.iqCallee.set(ns, name, ({ stanza }) => handler(stanza)),
   };
 
-  return { entity, connection };
+  return {
+    entity,
+    connection,
+    isPassword: (candidate: string) => candidate === password,
+    setPassword: (next: string) => void (password = next),
+  };
 };

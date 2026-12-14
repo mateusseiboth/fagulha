@@ -25,6 +25,24 @@ Mensageiro desktop (Windows e Linux) para o Openfire da empresa, compatível com
 - **Editar mensagem** (XEP-0308): o lápis ao lado da minha mensagem de texto, em conversa direta ou
   sala. Fagulha e Dino trocam o texto no lugar, com a marca "editada"; o Spark não conhece edição e
   mostra o texto corrigido como mensagem nova. Encaminhada não se edita.
+- **Reagir com emoji** (XEP-0444) e **apagar para todos** (XEP-0424), no carinha e nos três pontos
+  ao passar o mouse na mensagem. O Spark não mostra reação; da mensagem apagada ele recebe o aviso
+  "Mensagem apagada.".
+- **Salvar mensagem** e **lembrete** (20 minutos, 1 hora, 3 horas ou amanhã às 9h), pelos três
+  pontos. Ficam na aba **Salvas**; o lembrete toca como notificação, mesmo se venceu com o app
+  fechado (toca ao abrir).
+- **Ctrl+J** em qualquer tela (inclusive WhatsApp e Telegram): digita parte do nome e vai direto
+  para a conversa ou sala.
+- **Fixar conversa** no topo (botão direito na conversa), **rascunho por conversa** (o texto fica
+  ao trocar de conversa e ao reabrir o app, também no WhatsApp e no Telegram) e **ficha do contato**
+  (clique no nome no topo da conversa: cargo, setor, e-mails e telefones do vCard do servidor).
+- **Corretor ortográfico em português**, igual no Linux e no Windows, com o dicionário dentro do app
+  (VERO, o pt_BR do LibreOffice): sublinha a palavra errada, acentua sozinho no espaço quando só
+  existe uma forma acentuada ("nao" vira "não"; Backspace logo depois desfaz) e mostra sugestões e
+  "Adicionar ao dicionário" no botão direito. Não confere código, link, sigla, abreviação de
+  conversa (vc, pq, blz) nem nome de contato.
+- **Configurações**: trocar a senha (XEP-0077, grava a nova no cofre do sistema) e iniciar com o
+  sistema (ligado na primeira vez; abre direto na bandeja, sem mostrar a janela).
 - Figurinhas (`dinosticker:v1`): coleção local, adicionar por arquivo, arrastar ou colar, salvar
   figurinha recebida. As grandes (acima de ~570 KB, até 10 MB) vão em pedaços pelo PubSub do
   servidor (`dinosticker:v2`), que só o Fagulha lê por enquanto.
@@ -80,12 +98,32 @@ bun run tauri dev        # app desktop
 bun run dev              # só a interface no navegador (sem ociosidade do sistema nem cofre)
 ```
 
-Build:
+Build local (o pacote sai assinado para o updater, então a chave precisa estar no ambiente):
 
 ```bash
-bun run tauri build      # Linux: deb, rpm, AppImage
-bun run tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc   # Windows (NSIS)
+export TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.tauri/fagulha.key)"
+export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat ~/.tauri/fagulha.key.password)"
+bun run tauri build --bundles rpm      # Linux
+bun run tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --bundles nsis   # Windows
 ```
+
+## Atualização automática e CI
+
+- **GitHub Actions** (`.github/workflows/build.yml`): todo push na `main` e todo PR rodam oxfmt,
+  oxlint, tsc, `bun test`, `go vet`/`go test` e geram o `.rpm` e o `.exe` como artefatos do run.
+- **Lançar versão**: suba a versão no `package.json` (o `tauri.conf.json` lê de lá), faça o commit
+  e `git tag vX.Y.Z && git push --tags`. O workflow confere que a tag bate com o `package.json`,
+  monta o `latest.json`, envia tudo para o servidor de atualização (o `latest.json` por último) e
+  cria a release no GitHub como arquivo.
+- **No app**: ao abrir e a cada 5 minutos o Fagulha consulta `http://192.0.2.8:44412/latest.json`. Com
+  versão nova aparece um aviso no canto com "Atualizar e reiniciar"; em Configurações fica a versão
+  atual e o botão "Procurar atualização". O instalador só é aceito com a assinatura da chave do
+  projeto (`plugins.updater.pubkey`).
+- **Servidor**: `update-server/` (Bun, Docker), em `/srv/fagulha-updates` na 192.0.2.8. Detalhes no
+  [README dele](update-server/README.md).
+- **Secrets do repositório**: `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`,
+  `FAGULHA_UPDATE_UPLOAD_URL` (rota pública que chega no servidor) e `FAGULHA_UPDATE_UPLOAD_KEY`
+  (o `UPLOAD_KEY` do `.env` do servidor).
 
 ## Servidor
 
@@ -112,6 +150,7 @@ src/components/  componentes de interface do projeto
 src-tauri/       casca Rust: ociosidade do sistema, cofre de senhas, bandeja, transferência
                  de arquivo (SOCKS5, HTTP da rede local, leitura e gravação aos pedaços)
 sidecar/         WhatsApp e Telegram em Go (processo separado, dados só locais)
+update-server/   servidor de atualização (latest.json + instaladores) e o script do CI que o monta
 docs/            protocolo do sidecar e logo de referência
 ```
 

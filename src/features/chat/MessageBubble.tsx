@@ -1,10 +1,11 @@
-import { Check, Forward, Lock, Pencil, Reply } from "lucide-react";
+import { Ban, Check, Forward, Lock, Pencil, Reply } from "lucide-react";
 import { memo, useState } from "react";
 import { formatMessageTime } from "@core/chat/preview";
 import type { ChatContent } from "@core/chat/chatContent";
 import { claimEntrance } from "@core/chat/entrance";
 import { isForwardable } from "@core/chat/forward";
 import { isEditable, isEdited } from "@core/chat/messageEdit";
+import { isRetracted } from "@core/chat/messageReactions";
 import type { ChatMessage } from "@core/xmpp/stanzas/message";
 import { Avatar } from "@components/ui/Avatar";
 import { cn } from "@lib/cn";
@@ -17,6 +18,8 @@ import { EditBox } from "@features/chat/EditBox";
 import { useEditMessage } from "@features/chat/useSendMessage";
 import { RichText } from "@features/chat/RichText";
 import { DeliveryTicks } from "@features/chat/DeliveryTicks";
+import { MessageMenu } from "@features/chat/MessageMenu";
+import { ReactionBar } from "@features/chat/ReactionBar";
 import { displayNameOf } from "@features/xmpp/storeSink";
 
 const EVENT_LABEL = {
@@ -88,6 +91,13 @@ const EditMessage = ({ message, onClose }: { message: ChatMessage; onClose: () =
   );
 };
 
+const RetractedNote = () => (
+  <span className="flex items-center gap-1.5 italic opacity-70">
+    <Ban className="size-3.5" />
+    Mensagem apagada
+  </span>
+);
+
 const senderOf = (m: ChatMessage) =>
   m.type === "groupchat" ? (m.senderName ?? "") : displayNameOf(m.from);
 
@@ -97,13 +107,15 @@ export const MessageBubble = memo(
     const focused = useUiStore((s) => s.focusMessageId === message.id);
     const [entering] = useState(() => claimEntrance(message));
     const [editing, setEditing] = useState(false);
+    const retracted = useChatStore((s) => isRetracted(s.retractions, message));
+    const bare = isBare(message.content) && !retracted;
     const edited = isEdited(message);
     const outgoing = message.direction === "out";
     const sender = senderOf(message);
     const showName = first && !outgoing && message.type === "groupchat";
     const selecting = useSelecting(message.conversationId);
     const checked = useForwardStore((s) => selecting && s.selected.includes(message.id));
-    const forwardable = isForwardable(message);
+    const forwardable = isForwardable(message) && !retracted;
     const startForward = () => useForwardStore.getState().start(message.conversationId, message.id);
     const toggle = () => forwardable && useForwardStore.getState().toggle(message.id);
 
@@ -143,16 +155,16 @@ export const MessageBubble = memo(
               "relative text-[14.5px] leading-relaxed transition-shadow",
               entering && "animate-pop-in",
               focused && "ring-2 ring-ember-400 ring-offset-2 ring-offset-ink-950",
-              !isBare(message.content) && "rounded-2xl px-3.5 py-2 shadow-sm",
-              !isBare(message.content) &&
+              !bare && "rounded-2xl px-3.5 py-2 shadow-sm",
+              !bare &&
                 (outgoing
                   ? "scheme-dark bg-gradient-to-br from-brand-500 to-brand-600 text-white"
                   : "bg-ink-800 text-ink-100"),
-              !isBare(message.content) && outgoing && last && "rounded-br-md",
-              !isBare(message.content) && !outgoing && last && "rounded-bl-md",
+              !bare && outgoing && last && "rounded-br-md",
+              !bare && !outgoing && last && "rounded-bl-md",
             )}
           >
-            {message.replyTo?.quote ? (
+            {message.replyTo?.quote && !retracted ? (
               <div
                 className={cn(
                   "mb-1.5 rounded-lg border-l-2 px-2.5 py-1 text-xs",
@@ -164,18 +176,17 @@ export const MessageBubble = memo(
                 <p className="line-clamp-3 whitespace-pre-wrap">{message.replyTo.quote}</p>
               </div>
             ) : null}
-            {message.forwardedFrom ? (
-              <ForwardedLabel
-                name={message.forwardedFrom.name}
-                outgoing={outgoing && !isBare(message.content)}
-              />
+            {message.forwardedFrom && !retracted ? (
+              <ForwardedLabel name={message.forwardedFrom.name} outgoing={outgoing && !bare} />
             ) : null}
-            {editing ? (
+            {retracted ? <RetractedNote /> : null}
+            {!retracted && editing ? (
               <EditMessage message={message} onClose={() => setEditing(false)} />
-            ) : (
-              renderContent(message)
-            )}
+            ) : null}
+            {!retracted && !editing ? renderContent(message) : null}
           </div>
+
+          {retracted ? null : <ReactionBar message={message} outgoing={outgoing} />}
 
           {last || edited ? (
             <span className="mt-1 flex items-center gap-1 px-1 text-[11px] text-ink-500">
@@ -189,9 +200,8 @@ export const MessageBubble = memo(
           ) : null}
         </div>
 
-        {selecting ? (
-          <SelectMark checked={checked} enabled={forwardable} />
-        ) : (
+        {selecting ? <SelectMark checked={checked} enabled={forwardable} /> : null}
+        {!selecting && !retracted ? (
           <>
             <button onClick={() => setReplyTo(message)} title="Responder" className={ACTION_BUTTON}>
               <Reply className="size-4" />
@@ -206,8 +216,9 @@ export const MessageBubble = memo(
                 <Pencil className="size-4" />
               </button>
             ) : null}
+            <MessageMenu message={message} />
           </>
-        )}
+        ) : null}
       </div>
     );
   },

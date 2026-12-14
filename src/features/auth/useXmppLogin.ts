@@ -3,7 +3,7 @@ import { useMutation } from "@tanstack/react-query";
 import { platform } from "@lib/platform";
 import { useAccountStore, type SavedAccount } from "@stores/useAccountStore";
 import { useChatStore } from "@stores/useChatStore";
-import { connectXmpp, disconnectXmpp } from "@features/xmpp/xmppRuntime";
+import { changeXmppPassword, connectXmpp, disconnectXmpp } from "@features/xmpp/xmppRuntime";
 
 const accountKey = (a: SavedAccount) => `${a.username}@${a.domain}`;
 
@@ -48,5 +48,15 @@ export const useLogout = () =>
       useChatStore.getState().reset();
       useAccountStore.getState().setMe(undefined);
       if (forget) await platform.deletePassword(accountKey(saved));
+    },
+  });
+
+/** Troca a senha no servidor e no cofre do sistema (o login automático continua funcionando). */
+export const useChangePassword = () =>
+  useMutation({
+    mutationFn: async ({ current, next }: { current: string; next: string }) => {
+      await changeXmppPassword({ current, next });
+      const saved = useAccountStore.getState().saved;
+      if (saved.remember) await platform.savePassword(accountKey(saved), next);
     },
   });

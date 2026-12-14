@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { SpellTextarea } from "@features/spelling/SpellTextarea";
 
 const MAX_HEIGHT_PX = 240;
 
@@ -55,15 +56,16 @@ export const EditBox = ({
 
   return (
     <div className="w-96 max-w-full">
-      <textarea
+      <SpellTextarea
         ref={ref}
         rows={1}
         value={draft}
         readOnly={saving}
         aria-label="Editar mensagem"
-        onChange={(e) => setDraft(e.target.value)}
+        onValueChange={setDraft}
         onKeyDown={onKeyDown}
-        className="selectable w-full resize-none rounded-lg bg-well p-2 text-[14.5px] leading-relaxed outline-none"
+        wrapperClassName="rounded-lg bg-well"
+        className="selectable resize-none bg-transparent p-2 text-[14.5px] leading-relaxed outline-none"
       />
       <p className="mt-1 text-[11px] opacity-75">{error ?? "Enter salva · Esc cancela"}</p>
     </div>

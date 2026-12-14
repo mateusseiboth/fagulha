@@ -96,9 +96,12 @@ Códigos de saída: `0` normal, `1` falha ao ler o stdin, `2` argumentos inváli
   arquivo for Ogg/Opus; senão sai como áudio. A cópia do que foi enviado fica em `media/`.
 - `avatar` nunca falha por rede: desconectado ou com erro, devolve o cache (ou `{}`).
 - A legenda de imagem, vídeo e documento vai em `media.caption`, não em `text`.
-- Ao conectar, o sidecar se anuncia disponível (WhatsApp `SendPresence(available)`; Telegram
-  `account.updateStatus` renovado a cada 4 min enquanto conectado). Sem isso o WhatsApp não manda
-  presença nem "digitando".
+- Minha presença segue o `presence.set { available }` do app, que manda `true` só quando estou
+  disponível no Fagulha (ausente, ausente automático e ocupado mandam `false`). O sidecar começa
+  ausente, guarda o pedido mesmo desconectado e reanuncia a cada conexão (WhatsApp
+  `SendPresence(available|unavailable)`; Telegram `account.updateStatus(offline)` renovado a cada
+  4 min). Ausente, o WhatsApp não manda presença nem "digitando" dos contatos, como os apps dele em
+  segundo plano.
 - `presence.subscribe` só vale para conversa direta (grupo responde `{}` sem efeito). No Telegram ele lê o
   status atual na hora e emite `<p>.presence`; as mudanças seguintes chegam sozinhas.
 - `status` das minhas mensagens: WhatsApp pelos recibos (`delivered`, `read`; áudio ouvido conta como

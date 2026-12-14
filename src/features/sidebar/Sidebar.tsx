@@ -5,17 +5,20 @@ import { useUiStore, type SidebarTab } from "@stores/useUiStore";
 import { ContactList } from "@features/sidebar/ContactList";
 import { ConversationList } from "@features/sidebar/ConversationList";
 import { RoomList } from "@features/sidebar/RoomList";
+import { SavedList } from "@features/saved/SavedList";
 
 const TABS: Array<{ id: SidebarTab; label: string }> = [
   { id: "conversations", label: "Conversas" },
   { id: "contacts", label: "Contatos" },
   { id: "rooms", label: "Salas" },
+  { id: "saved", label: "Salvas" },
 ];
 
 const TAB_CONTENT: Record<SidebarTab, () => React.ReactNode> = {
   conversations: () => <ConversationList />,
   contacts: () => <ContactList />,
   rooms: () => <RoomList />,
+  saved: () => <SavedList />,
 };
 
 const STATUS_TEXT: Record<string, string> = {

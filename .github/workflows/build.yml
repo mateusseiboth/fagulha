@@ -1,0 +1,133 @@
+# Checagem e build a cada push; a tag v* publica a atualização no servidor da empresa.
+#
+#   push na main / PR  -> oxfmt, oxlint, tsc, testes (bun e go) e build do .rpm e do .exe
+#   tag vX.Y.Z         -> o mesmo + latest.json + upload para o servidor de atualização
+#
+# Secrets: TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD (assinatura do updater),
+# FAGULHA_UPDATE_UPLOAD_URL e FAGULHA_UPDATE_UPLOAD_KEY (rota e chave do upload).
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths-ignore: ["**.md", "docs/**"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  GO: go
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: sidecar/go.mod
+          cache-dependency-path: sidecar/go.sum
+      - name: Tag igual à versão do package.json
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version="v$(jq -r .version package.json)"
+          [ "$version" = "$GITHUB_REF_NAME" ] || { echo "Tag $GITHUB_REF_NAME, package.json $version"; exit 1; }
+      - run: bun install --frozen-lockfile
+      - run: bun run format:check
+      - run: bun run lint
+      - run: bun run typecheck
+      - run: bun test
+      - name: Testes do sidecar
+        working-directory: sidecar
+        run: go vet ./... && go test ./...
+
+  build:
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            bundle: rpm
+            files: |
+              src-tauri/target/release/bundle/rpm/*.rpm
+              src-tauri/target/release/bundle/rpm/*.rpm.sig
+          - os: windows-latest
+            bundle: nsis
+            files: |
+              src-tauri/target/release/bundle/nsis/*-setup.exe
+              src-tauri/target/release/bundle/nsis/*-setup.exe.sig
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: sidecar/go.mod
+          cache-dependency-path: sidecar/go.sum
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+      - name: Bibliotecas do WebKitGTK
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf
+      - run: bun install --frozen-lockfile
+      - name: Build assinado
+        run: bun tauri build --bundles ${{ matrix.bundle }}
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      - uses: actions/upload-artifact@v5
+        with:
+          name: fagulha-${{ matrix.bundle }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: fagulha-*
+          path: release
+          merge-multiple: true
+      - name: latest.json
+        run: bun update-server/src/cli/buildManifest.ts release
+        env:
+          RELEASE_NOTES: ${{ github.event.head_commit.message }}
+      # Instaladores primeiro, latest.json por último: o app só vê a versão nova quando tudo já está lá.
+      - name: Upload para o servidor de atualização
+        env:
+          UPLOAD_URL: ${{ secrets.FAGULHA_UPDATE_UPLOAD_URL }}
+          UPLOAD_KEY: ${{ secrets.FAGULHA_UPDATE_UPLOAD_KEY }}
+        run: |
+          [ -n "$UPLOAD_URL" ] && [ -n "$UPLOAD_KEY" ] || { echo "Configure FAGULHA_UPDATE_UPLOAD_URL e FAGULHA_UPDATE_UPLOAD_KEY"; exit 1; }
+          upload() { curl --fail-with-body -sS -T "$1" -H "Authorization: Bearer $UPLOAD_KEY" "${UPLOAD_URL%/}/$(basename "$1")"; echo; }
+          for file in release/*; do
+            [ "$(basename "$file")" = latest.json ] || upload "$file"
+          done
+          upload release/latest.json
+      - name: Release no GitHub (arquivo)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" release/* --title "Fagulha $GITHUB_REF_NAME" --notes "$(git log -1 --format=%B)"

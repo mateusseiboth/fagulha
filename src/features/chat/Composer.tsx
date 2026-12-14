@@ -22,6 +22,7 @@ import { cn } from "@lib/cn";
 import { platform } from "@lib/platform";
 import { useChatStore } from "@stores/useChatStore";
 import { useAttachments, useComposerStore } from "@stores/useComposerStore";
+import { useDraft } from "@stores/useDraftStore";
 import { ExpressionPicker } from "@features/emoji/ExpressionPicker";
 import { AttachmentTray } from "@features/chat/AttachmentTray";
 import type { StoredSticker } from "@features/stickers/stickerLibrary";
@@ -29,6 +30,7 @@ import { primeStickerCache } from "@features/stickers/usePubsubSticker";
 import { sendFiles } from "@features/transfer/fileActions";
 import { useEffectiveEncryption } from "@features/chat/useEffectiveEncryption";
 import { useSendMessage } from "@features/chat/useSendMessage";
+import { SpellTextarea } from "@features/spelling/SpellTextarea";
 import { displayNameOf } from "@features/xmpp/storeSink";
 import { getSession } from "@features/xmpp/xmppRuntime";
 
@@ -100,7 +102,7 @@ export const Composer = ({
   conversationId: string;
   kind: ConversationKind;
 }) => {
-  const [text, setText] = useState("");
+  const [text, setText] = useDraft(conversationId);
   const [panel, setPanel] = useState<Panel>();
   const [notice, setNotice] = useState<string | undefined>();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -115,7 +117,8 @@ export const Composer = ({
   const { encrypted } = useEffectiveEncryption(conversationId, kind);
   const queryClient = useQueryClient();
 
-  // Trocar de conversa remonta o Composer (key no ChatPane): texto e painel começam limpos.
+  // Trocar de conversa remonta o Composer (key no ChatPane): o painel começa fechado e o texto
+  // volta do rascunho daquela conversa.
   // Escolher "Responder" também foca, para já sair digitando.
   useEffect(() => textareaRef.current?.focus(), [replyTo]);
 
@@ -301,18 +304,19 @@ export const Composer = ({
           <Code2 className="size-5" />
         </IconButton>
 
-        <textarea
+        <SpellTextarea
           ref={textareaRef}
           rows={1}
           value={text}
-          onChange={(e) => {
-            setText(e.target.value);
+          onValueChange={(next) => {
+            setText(next);
             typing.notify();
           }}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
           placeholder={encrypted ? "Mensagem cifrada" : "Mensagem"}
-          className="selectable max-h-60 min-h-9 flex-1 resize-none bg-transparent px-2 py-2 text-[14.5px] leading-relaxed text-ink-100 placeholder:text-ink-500 outline-none"
+          wrapperClassName="flex-1"
+          className="selectable max-h-60 min-h-9 resize-none bg-transparent px-2 py-2 text-[14.5px] leading-relaxed text-ink-100 placeholder:text-ink-500 outline-none"
         />
 
         <button
@@ -334,8 +338,8 @@ export const Composer = ({
         </button>
       </div>
       <p className="mt-1.5 px-3 text-[11px] text-ink-600">
-        Enter envia · Shift+Enter quebra linha · Ctrl+V cola imagem · arraste arquivos para a
-        conversa
+        Enter envia · Shift+Enter quebra linha · Ctrl+V cola imagem · botão direito na palavra
+        sublinhada mostra sugestões
       </p>
     </div>
   );

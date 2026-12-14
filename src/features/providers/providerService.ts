@@ -156,6 +156,9 @@ const boot = async (): Promise<void> => {
   if (!sidecar) return;
   sidecar.onEvent(onEvent);
   store().setAvailable(true);
+  // Sidecar novo começa ausente: repete a presença antes de conectar.
+  announcedAvailability = undefined;
+  await announceAvailability();
   await Promise.all(
     allowedProviders().map((p) =>
       bootProvider(p).catch((e: unknown) => console.error("[SIDECAR]", p, e)),
@@ -338,6 +341,25 @@ export const sendProviderBytes = async (
 
 /** Recursos da segunda leva: se o sidecar ainda não tiver o método, a tela segue sem quebrar. */
 const optional = <T>(promise: Promise<T>) => promise.catch(() => undefined);
+
+/** Minha presença no WhatsApp e no Telegram: online só quando estou disponível no Fagulha. */
+let wantedAvailability = false;
+let announcedAvailability: boolean | undefined;
+
+const announceAvailability = async () => {
+  if (!getSidecar() || announcedAvailability === wantedAvailability) return;
+  announcedAvailability = wantedAvailability;
+  await Promise.all(
+    allowedProviders().map((provider) =>
+      optional(call(provider, "presence.set", { available: wantedAvailability })),
+    ),
+  );
+};
+
+export const setProviderAvailability = (available: boolean) => {
+  wantedAvailability = available;
+  return announceAvailability();
+};
 
 export const subscribePresence = (provider: ExternalProvider, chatId: string) =>
   optional(call(provider, "presence.subscribe", { chatId }));

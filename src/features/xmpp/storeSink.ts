@@ -27,7 +27,7 @@ export const displayNameOf = (jid: string) => {
   return useChatStore.getState().roster.find((c) => c.jid === bare)?.name ?? localOf(bare);
 };
 
-const senderLabel = (m: ChatMessage) =>
+export const senderLabel = (m: ChatMessage) =>
   m.type === "groupchat"
     ? `${m.senderName ?? ""} em ${localOf(m.conversationId)}`
     : displayNameOf(m.from);
@@ -84,6 +84,8 @@ export const createStoreSink = (): SessionSink => {
     },
     onChatState: (from, state) => chat().setChatState(from, state),
     onMarker: (marker) => chat().applyIncomingMarker(marker),
+    onReaction: (reaction) => chat().applyReaction(reaction),
+    onRetraction: (retraction) => chat().applyRetraction(retraction),
     onPresence: (presence) => {
       chat().applyPresence(presence);
       if (presence.kind === "presence") void onPhotoHash(presence.jid, presence.photoHash);

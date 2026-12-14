@@ -26,6 +26,7 @@ type fakeClient struct {
 	lastRead    domain.Message
 	lastMedia   chat.OutgoingMedia
 	titles      map[string]string
+	available   bool
 }
 
 func (f *fakeClient) HasSession() bool {

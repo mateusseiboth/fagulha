@@ -87,6 +87,9 @@ func (u *unconfiguredClient) Close() error {
 	return nil
 }
 
+// SetAvailable has nothing to announce: without configuration there is no connection.
+func (u *unconfiguredClient) SetAvailable(context.Context, bool) error { return nil }
+
 func (u *unconfiguredClient) SubscribePresence(context.Context, string) error {
 	return missingConfiguration()
 }

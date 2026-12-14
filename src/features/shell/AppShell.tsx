@@ -14,6 +14,12 @@ import { ProviderPane } from "@features/providers/ProviderPane";
 import { initProviders } from "@features/providers/providerService";
 import { ProviderRail } from "@features/shell/ProviderRail";
 import { Sidebar } from "@features/sidebar/Sidebar";
+import { ContactCard } from "@features/contacts/ContactCard";
+import { useReminders } from "@features/saved/useReminders";
+import { useAutostartDefault } from "@features/settings/useAutostart";
+import { QuickSwitcher } from "@features/switcher/QuickSwitcher";
+import { UpdateBanner } from "@features/update/UpdateBanner";
+import { useSwitcherShortcut } from "@features/switcher/useSwitcherShortcut";
 
 const PROVIDER_VIEWS: Record<Provider, () => React.ReactNode> = {
   xmpp: () => (
@@ -31,6 +37,9 @@ export const AppShell = () => {
   const shaking = useEffectsStore((s) => s.current?.event === "attention");
   usePresenceAutomation();
   useTaskbarBadge();
+  useReminders();
+  useSwitcherShortcut();
+  useAutostartDefault();
   useEffect(() => void initProviders(), []);
 
   return (
@@ -42,6 +51,9 @@ export const AppShell = () => {
       <MassMessageDialog />
       <SettingsDialog />
       <MediaViewer />
+      <ContactCard />
+      <QuickSwitcher />
+      <UpdateBanner />
     </div>
   );
 };

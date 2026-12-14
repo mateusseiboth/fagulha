@@ -25,7 +25,11 @@ const startKeepalive = (session: XmppSession) => {
   keepalive = window.setInterval(() => void session.ping().catch(() => undefined), KEEPALIVE_MS);
 };
 
-type Runtime = { entity: ReturnType<typeof createXmppClient>["entity"]; session: XmppSession };
+type XmppClientHandle = ReturnType<typeof createXmppClient>;
+
+type Runtime = Pick<XmppClientHandle, "entity" | "isPassword" | "setPassword"> & {
+  session: XmppSession;
+};
 
 let runtime: Runtime | undefined;
 
@@ -86,7 +90,7 @@ export const connectXmpp = async (account: XmppAccount & { nick: string }) => {
   const accountStore = useAccountStore.getState();
   accountStore.setStatus("connecting");
 
-  const { entity, connection } = createXmppClient(account);
+  const { entity, connection, isPassword, setPassword } = createXmppClient(account);
   const session = createXmppSession({
     connection,
     sink: createStoreSink(),
@@ -98,7 +102,7 @@ export const connectXmpp = async (account: XmppAccount & { nick: string }) => {
     resourcesOf: (jid) => orderResourcesForFiles(jid, useChatStore.getState().presences[jid] ?? {}),
     ...withTransfers(account.service),
   });
-  runtime = { entity, session };
+  runtime = { entity, session, isPassword, setPassword };
 
   entity.on(
     "stanza",
@@ -132,6 +136,34 @@ export const connectXmpp = async (account: XmppAccount & { nick: string }) => {
     useAccountStore.getState().setStatus("error", message);
     throw new Error(message, { cause: error });
   }
+};
+
+export class WrongPasswordError extends Error {
+  constructor() {
+    super("A senha atual não confere.");
+    this.name = new.target.name;
+  }
+}
+
+const PASSWORD_ERRORS: Record<string, string> = {
+  "not-authorized": "O servidor não deixou trocar a senha. Fale com o suporte.",
+  forbidden: "O servidor não deixou trocar a senha. Fale com o suporte.",
+  "not-allowed": "O servidor não deixou trocar a senha. Fale com o suporte.",
+  "not-acceptable": "O servidor recusou a nova senha. Tente outra.",
+  "bad-request": "O servidor recusou a nova senha. Tente outra.",
+};
+
+/** Troca a senha da conta conectada. A reconexão passa a usar a nova. */
+export const changeXmppPassword = async ({ current, next }: { current: string; next: string }) => {
+  if (!runtime) throw new Error("Sem conexão. Tente de novo em instantes.");
+  if (!runtime.isPassword(current)) throw new WrongPasswordError();
+  await runtime.session.changePassword(next).catch((error: { condition?: string }) => {
+    throw new Error(
+      PASSWORD_ERRORS[error.condition ?? ""] ?? "Não foi possível trocar a senha. Tente de novo.",
+      { cause: error },
+    );
+  });
+  runtime.setPassword(next);
 };
 
 export const disconnectXmpp = async () => {

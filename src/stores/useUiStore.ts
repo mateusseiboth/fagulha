@@ -2,7 +2,7 @@
 import { create } from "zustand";
 
 export type Provider = "xmpp" | "whatsapp" | "telegram";
-export type SidebarTab = "conversations" | "contacts" | "rooms";
+export type SidebarTab = "conversations" | "contacts" | "rooms" | "saved";
 
 interface UiStore {
   provider: Provider;
@@ -15,6 +15,10 @@ interface UiStore {
   searchOpen: boolean;
   /** Mensagem que a busca quer mostrar: a lista rola até ela e destaca. */
   focusMessageId?: string;
+  /** JID do contato com a ficha aberta. */
+  contactCard?: string;
+  /** Ctrl+J: caixa para ir direto a uma conversa. */
+  switcherOpen: boolean;
   setProvider(provider: Provider): void;
   toggleExternal(): void;
   setSidebarTab(tab: SidebarTab): void;
@@ -24,6 +28,9 @@ interface UiStore {
   toggleGallery(): void;
   setSearchOpen(open: boolean): void;
   focusMessage(id: string | undefined): void;
+  openContactCard(jid: string): void;
+  closeContactCard(): void;
+  setSwitcherOpen(open: boolean): void;
 }
 
 export const useUiStore = create<UiStore>()((set) => ({
@@ -34,6 +41,7 @@ export const useUiStore = create<UiStore>()((set) => ({
   massMessageOpen: false,
   galleryOpen: false,
   searchOpen: false,
+  switcherOpen: false,
   // Ir para WhatsApp/Telegram (clique na notificação) mostra os botões, senão a aba some da barra.
   setProvider: (provider) =>
     set((s) => ({ provider, externalVisible: s.externalVisible || provider !== "xmpp" })),
@@ -50,4 +58,7 @@ export const useUiStore = create<UiStore>()((set) => ({
   setSearchOpen: (searchOpen) =>
     set({ searchOpen, ...(searchOpen ? {} : { focusMessageId: undefined }) }),
   focusMessage: (focusMessageId) => set({ focusMessageId }),
+  openContactCard: (contactCard) => set({ contactCard }),
+  closeContactCard: () => set({ contactCard: undefined }),
+  setSwitcherOpen: (switcherOpen) => set({ switcherOpen }),
 }));

@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gotd/td/telegram"
@@ -84,6 +85,8 @@ type gotdClient struct {
 	sessions    *sessionStore
 	peers       *peerStore
 	dispatcher  tg.UpdateDispatcher
+	// available starts false: nobody sees me online before the app says I am at the computer.
+	available atomic.Bool
 
 	mu       sync.Mutex
 	run      *gotdRun
@@ -247,7 +250,7 @@ func (c *gotdClient) followUpdates(ctx context.Context, run *gotdRun) error {
 	if err != nil {
 		return fmt.Errorf("erro ao ler conta do Telegram: %w", err)
 	}
-	go c.keepOnline(ctx, run.client.API())
+	go c.keepPresence(ctx, run.client.API())
 	return run.gaps.Run(ctx, run.client.API(), selfID, updates.AuthOptions{})
 }
 

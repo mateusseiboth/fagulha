@@ -13,6 +13,19 @@ import (
 
 func (f *fakeClient) SubscribePresence(context.Context, string) error { return nil }
 
+func (f *fakeClient) SetAvailable(_ context.Context, available bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.available = available
+	return nil
+}
+
+func (f *fakeClient) isAvailable() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.available
+}
+
 func (f *fakeClient) SendTyping(context.Context, string, domain.TypingState) error { return nil }
 
 func (f *fakeClient) React(context.Context, domain.Message, string) error { return nil }

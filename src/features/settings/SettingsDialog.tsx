@@ -1,4 +1,4 @@
-import { Camera, Clock, Loader2, Palmtree } from "lucide-react";
+import { Camera, Clock, Download, KeyRound, Loader2, Palmtree, Power } from "lucide-react";
 import { AUTO_AWAY_OPTIONS } from "@core/presence/presencePolicy";
 import { useRef, useState } from "react";
 import { Avatar } from "@components/ui/Avatar";
@@ -8,6 +8,9 @@ import { cn } from "@lib/cn";
 import { useAccountStore } from "@stores/useAccountStore";
 import { useSettingsStore } from "@stores/useSettingsStore";
 import { changeMyAvatar } from "@features/avatars/avatarService";
+import { useChangePassword } from "@features/auth/useXmppLogin";
+import { useAutostart } from "@features/settings/useAutostart";
+import { useAppVersion, useAvailableUpdate } from "@features/update/useAppUpdate";
 
 const Section = ({
   icon,
@@ -25,6 +28,34 @@ const Section = ({
     </h3>
     {children}
   </section>
+);
+
+const Switch = ({
+  on,
+  onToggle,
+  disabled,
+}: {
+  on: boolean;
+  onToggle: () => void;
+  disabled?: boolean;
+}) => (
+  <button
+    role="switch"
+    aria-checked={on}
+    disabled={disabled}
+    onClick={onToggle}
+    className={cn(
+      "relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-50",
+      on ? "bg-brand-500" : "bg-ink-700",
+    )}
+  >
+    <span
+      className={cn(
+        "absolute top-0.5 left-0.5 size-5 rounded-full bg-white shadow transition-transform",
+        on && "translate-x-5",
+      )}
+    />
+  </button>
 );
 
 const ProfileSection = () => {
@@ -94,24 +125,14 @@ const VacationSection = () => {
     <Section icon={<Palmtree className="size-4" />} title="Mensagem automática de férias">
       <label className="mb-3 flex cursor-pointer items-center justify-between gap-3">
         <span className="text-sm text-ink-300">Responder automaticamente</span>
-        <button
-          role="switch"
-          aria-checked={vacation.enabled}
-          onClick={() => setVacation({ ...vacation, enabled: !vacation.enabled })}
-          className={cn(
-            "relative h-6 w-11 rounded-full transition-colors",
-            vacation.enabled ? "bg-brand-500" : "bg-ink-700",
-          )}
-        >
-          <span
-            className={cn(
-              "absolute top-0.5 left-0.5 size-5 rounded-full bg-white shadow transition-transform",
-              vacation.enabled && "translate-x-5",
-            )}
-          />
-        </button>
+        <Switch
+          on={vacation.enabled}
+          onToggle={() => setVacation({ ...vacation, enabled: !vacation.enabled })}
+        />
       </label>
       <textarea
+        spellCheck
+        lang="pt-BR"
         value={vacation.text}
         onChange={(e) => setVacation({ ...vacation, text: e.target.value })}
         rows={5}
@@ -152,6 +173,131 @@ const AwaySection = () => {
   );
 };
 
+const StartupSection = () => {
+  const autostart = useAutostart();
+  const enabled = !!autostart.data;
+  return (
+    <Section icon={<Power className="size-4" />} title="Iniciar com o sistema">
+      <label className="flex cursor-pointer items-center justify-between gap-3">
+        <span className="text-sm text-ink-300">
+          Abrir o Fagulha na bandeja ao ligar o computador
+        </span>
+        <Switch
+          on={enabled}
+          disabled={autostart.isLoading || autostart.toggle.isPending}
+          onToggle={() => autostart.toggle.mutate(!enabled)}
+        />
+      </label>
+      {autostart.toggle.error ? (
+        <p className="mt-2 text-xs text-red-300">Não foi possível mudar. Tente de novo.</p>
+      ) : null}
+    </Section>
+  );
+};
+
+type UpdateCheck = ReturnType<typeof useAvailableUpdate>;
+type UpdateStatus = "checking" | "error" | "available" | "latest" | "idle";
+
+const statusOf = (check: UpdateCheck): UpdateStatus => {
+  if (check.isFetching) return "checking";
+  if (check.isError) return "error";
+  if (check.data) return "available";
+  return check.isFetched ? "latest" : "idle";
+};
+
+const UPDATE_STATUS_TEXT: Record<UpdateStatus, (check: UpdateCheck) => string> = {
+  checking: () => "Procurando atualização...",
+  error: () => "Não foi possível verificar agora. Tente de novo mais tarde.",
+  available: (check) => `Versão ${check.data?.version} disponível. Use o aviso no canto da tela.`,
+  latest: () => "Você está na versão mais recente.",
+  idle: () => "",
+};
+
+const UpdateSection = () => {
+  const version = useAppVersion();
+  const check = useAvailableUpdate();
+  const status = statusOf(check);
+  return (
+    <Section icon={<Download className="size-4" />} title="Atualizações">
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-sm text-ink-300">
+          {version.data ? `Fagulha ${version.data}` : "Fagulha"}
+        </span>
+        <Button
+          variant="subtle"
+          className="h-9"
+          disabled={status === "checking"}
+          onClick={() => void check.refetch()}
+        >
+          Procurar atualização
+        </Button>
+      </div>
+      {status === "idle" ? null : (
+        <p className="mt-2 text-xs text-ink-400">{UPDATE_STATUS_TEXT[status](check)}</p>
+      )}
+    </Section>
+  );
+};
+
+const PASSWORD_INPUT =
+  "selectable h-10 w-full rounded-xl border border-ink-700 bg-ink-850 px-3 text-sm outline-none focus:border-brand-500";
+
+const EMPTY_PASSWORDS = { current: "", next: "", confirm: "" };
+
+/** Problema no que foi digitado, antes de ir ao servidor. */
+const passwordProblemOf = ({ current, next, confirm }: typeof EMPTY_PASSWORDS) => {
+  if (!current || !next) return "Preencha a senha atual e a nova.";
+  if (next !== confirm) return "A confirmação não é igual à nova senha.";
+  if (next === current) return "A nova senha precisa ser diferente da atual.";
+  return undefined;
+};
+
+const PasswordSection = () => {
+  const [fields, setFields] = useState(EMPTY_PASSWORDS);
+  const [problem, setProblem] = useState<string>();
+  const change = useChangePassword();
+  const field = (key: keyof typeof EMPTY_PASSWORDS, placeholder: string) => (
+    <input
+      type="password"
+      value={fields[key]}
+      placeholder={placeholder}
+      autoComplete={key === "current" ? "current-password" : "new-password"}
+      onChange={(e) => setFields({ ...fields, [key]: e.target.value })}
+      className={PASSWORD_INPUT}
+    />
+  );
+  const submit = () => {
+    const found = passwordProblemOf(fields);
+    setProblem(found);
+    if (found) return;
+    change.mutate(
+      { current: fields.current, next: fields.next },
+      { onSuccess: () => setFields(EMPTY_PASSWORDS) },
+    );
+  };
+  const error = problem ?? change.error?.message;
+
+  return (
+    <Section icon={<KeyRound className="size-4" />} title="Trocar senha">
+      <div className="flex flex-col gap-2">
+        {field("current", "Senha atual")}
+        {field("next", "Nova senha")}
+        {field("confirm", "Repita a nova senha")}
+      </div>
+      {error ? <p className="mt-2 text-xs text-red-300">{error}</p> : null}
+      {change.isSuccess && !error ? (
+        <p className="mt-2 text-xs text-emerald-400">Senha trocada. Use a nova no Spark também.</p>
+      ) : null}
+      <div className="mt-3 flex justify-end">
+        <Button onClick={submit} disabled={change.isPending} className="h-9">
+          {change.isPending ? <Loader2 className="size-4 animate-spin" /> : null}
+          Trocar senha
+        </Button>
+      </div>
+    </Section>
+  );
+};
+
 export const SettingsDialog = () => {
   const open = useSettingsStore((s) => s.settingsOpen);
   const close = useSettingsStore((s) => s.closeSettings);
@@ -161,6 +307,9 @@ export const SettingsDialog = () => {
         <ProfileSection />
         <AwaySection />
         <VacationSection />
+        <StartupSection />
+        <UpdateSection />
+        <PasswordSection />
       </div>
     </Dialog>
   );

@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"strconv"
 	"time"
@@ -160,14 +161,46 @@ func (c *gotdClient) handleFolderPeers(_ context.Context, _ tg.Entities, update 
 	return nil
 }
 
-// keepOnline marks the account online now and while the connection lives, as the official apps do
-// while open; without it contacts never see this app as online.
-func (c *gotdClient) keepOnline(ctx context.Context, api *tg.Client) {
+func (c *gotdClient) isAvailable() bool {
+	return c.available.Load()
+}
+
+// SetAvailable remembers the choice and tells Telegram now when connected. Telegram keeps the online
+// mark for minutes after the last refresh, so going away has to be said, not just left unrefreshed.
+func (c *gotdClient) SetAvailable(ctx context.Context, available bool) error {
+	c.available.Store(available)
+	api, authorized := c.authorizedAPI()
+	if !authorized {
+		return nil
+	}
+	return c.announcePresence(ctx, api)
+}
+
+// authorizedAPI is the API of a running connection with a logged account; presence needs both.
+func (c *gotdClient) authorizedAPI() (*tg.Client, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.run == nil || !c.run.isAuthorized() {
+		return nil, false
+	}
+	return c.run.client.API(), true
+}
+
+func (c *gotdClient) announcePresence(ctx context.Context, api *tg.Client) error {
+	if _, err := api.AccountUpdateStatus(ctx, !c.isAvailable()); err != nil {
+		return fmt.Errorf("erro ao anunciar presença no Telegram: %w", err)
+	}
+	return nil
+}
+
+// keepPresence announces my presence now and refreshes it while the connection lives, as the official
+// apps do while open; without the refresh an available account drops to offline.
+func (c *gotdClient) keepPresence(ctx context.Context, api *tg.Client) {
 	ticker := time.NewTicker(onlineRefresh)
 	defer ticker.Stop()
 	for {
-		if _, err := api.AccountUpdateStatus(ctx, false); err != nil && ctx.Err() == nil {
-			log.Printf("[SERVICE] erro ao anunciar presença no Telegram: %v", err)
+		if err := c.announcePresence(ctx, api); err != nil && ctx.Err() == nil {
+			log.Printf("[SERVICE] %v", err)
 		}
 		select {
 		case <-ctx.Done():

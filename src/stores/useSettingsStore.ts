@@ -16,11 +16,17 @@ interface SettingsStore {
   theme: Theme;
   /** Grupos fechados na aba Contatos. */
   collapsedGroups: Record<string, boolean>;
+  /** Início automático já foi ligado uma vez (depois disso vale o que a pessoa escolher). */
+  autostartConfigured: boolean;
+  /** Palavras que a pessoa pôs no dicionário (minúsculas). */
+  spellingWords: string[];
   settingsOpen: boolean;
   setVacation(vacation: VacationSettings): void;
   setAwayAfterSeconds(seconds: number): void;
   toggleTheme(): void;
   toggleGroup(group: string): void;
+  markAutostartConfigured(): void;
+  addSpellingWord(word: string): void;
   openSettings(): void;
   closeSettings(): void;
 }
@@ -32,6 +38,8 @@ export const useSettingsStore = create<SettingsStore>()(
       awayAfterSeconds: AUTO_AWAY_AFTER_SECONDS,
       theme: DEFAULT_THEME,
       collapsedGroups: {},
+      autostartConfigured: false,
+      spellingWords: [],
       settingsOpen: false,
       setVacation: (vacation) => set({ vacation }),
       setAwayAfterSeconds: (awayAfterSeconds) => set({ awayAfterSeconds }),
@@ -39,6 +47,11 @@ export const useSettingsStore = create<SettingsStore>()(
       toggleGroup: (group) =>
         set((s) => ({
           collapsedGroups: { ...s.collapsedGroups, [group]: !s.collapsedGroups[group] },
+        })),
+      markAutostartConfigured: () => set({ autostartConfigured: true }),
+      addSpellingWord: (word) =>
+        set((s) => ({
+          spellingWords: [...new Set([...s.spellingWords, word.toLocaleLowerCase("pt-BR")])],
         })),
       openSettings: () => set({ settingsOpen: true }),
       closeSettings: () => set({ settingsOpen: false }),
@@ -50,6 +63,8 @@ export const useSettingsStore = create<SettingsStore>()(
         awayAfterSeconds: s.awayAfterSeconds,
         theme: s.theme,
         collapsedGroups: s.collapsedGroups,
+        autostartConfigured: s.autostartConfigured,
+        spellingWords: s.spellingWords,
       }),
     },
   ),

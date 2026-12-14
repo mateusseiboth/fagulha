@@ -27,6 +27,8 @@ const makeSink = () => {
     onRoster: noop,
     onBookmarks: noop,
     onDeliveryError: noop,
+    onReaction: noop,
+    onRetraction: noop,
     onFileOffer: mock(noop),
     onFileProgress: mock(noop),
     onFileReceived: mock(noop),

@@ -27,7 +27,7 @@ describe("aliases", () => {
   });
 
   test("código de produção não usa import relativo", () => {
-    const offenders = [...new Glob("src/**/*.{ts,tsx}").scanSync(".")]
+    const offenders = [...new Glob("{src,update-server/src}/**/*.{ts,tsx}").scanSync(".")]
       .filter((file) => !file.includes("__tests__"))
       .filter((file) => /from\s+["']\.\.?\//.test(readFileSync(file, "utf8")));
     expect(offenders).toEqual([]);

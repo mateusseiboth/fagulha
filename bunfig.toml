@@ -9,6 +9,7 @@
 "@lib/*" = "./src/lib/*"
 "@test/*" = "./src/__tests__/support/*"
 "@assets/*" = "./src/assets/*"
+"@update-server/*" = "./update-server/src/*"
 
 [test]
 preload = ["./src/lib/zod-setup.ts"]

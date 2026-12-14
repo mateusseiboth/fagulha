@@ -1,13 +1,12 @@
 import { Forward, MoreHorizontal, Pencil, Reply, SmilePlus, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { QUICK_REACTIONS } from "@core/chat/messageReactions";
 import type { ExternalProvider, SidecarChat, SidecarMessage } from "@core/sidecar/sidecarTypes";
 import { ContextMenu, type MenuItem } from "@components/ui/ContextMenu";
 import { Dialog } from "@components/ui/Dialog";
 import { useProviderStore } from "@stores/useProviderStore";
 import { ProviderAvatar } from "@features/providers/ProviderAvatar";
 import { deleteMessage, forwardMessage, reactToMessage } from "@features/providers/providerService";
-
-const QUICK_REACTIONS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
 const ForwardDialog = ({
   provider,

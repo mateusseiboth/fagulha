@@ -19,6 +19,12 @@ export const NS = {
   FORWARD_FROM: "urn:fagulha:forward:0",
   /** XEP-0308: correção (edição) de mensagem. */
   CORRECTION: "urn:xmpp:message-correct:0",
+  /** XEP-0444: reações com emoji. */
+  REACTIONS: "urn:xmpp:reactions:0",
+  /** XEP-0424: apagar mensagem para todos. */
+  RETRACT: "urn:xmpp:message-retract:1",
+  /** XEP-0077: troca de senha. */
+  REGISTER: "jabber:iq:register",
   CHAT_STATES: "http://jabber.org/protocol/chatstates",
   CHAT_MARKERS: "urn:xmpp:chat-markers:0",
   RECEIPTS: "urn:xmpp:receipts",

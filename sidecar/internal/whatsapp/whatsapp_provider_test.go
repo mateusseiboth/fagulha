@@ -398,3 +398,16 @@ func writeTempFile(t *testing.T, data []byte) string {
 	}
 	return filepath.ToSlash(path)
 }
+
+func TestPresenceSetIsRememberedEvenDisconnected(t *testing.T) {
+	client := &fakeClient{}
+	p, _ := newTestProvider(t, client)
+
+	call(t, p, "presence.set", `{"available":true}`)
+	afterAvailable := client.isAvailable()
+	call(t, p, "presence.set", `{"available":false}`)
+
+	if !afterAvailable || client.isAvailable() {
+		t.Fatalf("presença não seguiu o pedido: depois de disponível %v, depois de ausente %v", afterAvailable, client.isAvailable())
+	}
+}

@@ -384,3 +384,20 @@ func TestDiscardPairingSwapsClientWithoutSession(t *testing.T) {
 		t.Fatal("tentativa de pareamento que falhou precisa de um cliente novo")
 	}
 }
+
+func TestStartsUnavailableAndRemembersAvailabilityOffline(t *testing.T) {
+	client, _ := newOfflineClient(t)
+	before := client.isAvailable()
+
+	err := client.SetAvailable(context.Background(), true)
+
+	if before || err != nil || !client.isAvailable() {
+		t.Fatalf("presença inesperada: antes %v, erro %v, depois %v", before, err, client.isAvailable())
+	}
+}
+
+func TestAnnouncedPresenceFollowsAvailability(t *testing.T) {
+	if presenceOf(true) != types.PresenceAvailable || presenceOf(false) != types.PresenceUnavailable {
+		t.Fatal("disponível anuncia available; ausente anuncia unavailable")
+	}
+}

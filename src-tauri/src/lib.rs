@@ -6,6 +6,7 @@ mod file_access;
 mod http_transfer;
 mod notifications;
 mod open_with;
+mod spelling;
 mod idle;
 mod socks5;
 mod taskbar;
@@ -15,6 +16,9 @@ mod tray;
 use tauri::{DragDropEvent, Manager, WindowEvent};
 
 pub(crate) const MAIN_WINDOW: &str = "main";
+
+/// Argumento do início automático: abre direto na bandeja, sem mostrar a janela.
+const HIDDEN_ARG: &str = "--hidden";
 
 /// Traz a janela principal de volta (bandeja, segunda instância, `/attention`).
 pub fn show_main_window(app: &tauri::AppHandle) {
@@ -49,6 +53,12 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec![HIDDEN_ARG]),
+        ))
         .invoke_handler(tauri::generate_handler![
             idle::get_idle_seconds,
             credentials::save_password,
@@ -58,6 +68,7 @@ pub fn run() {
             bring_to_front::bring_to_front,
             notifications::notify_message,
             taskbar::set_unread_badge,
+            spelling::spell_check,
             downloads::save_download,
             downloads::write_temp_file,
             dropped_files::stat_dropped_file,
@@ -82,6 +93,11 @@ pub fn run() {
         ])
         .setup(|app| {
             tray::setup(app.handle())?;
+            spelling::setup();
+            // A janela nasce escondida (tauri.conf.json): só aparece quando não é o início automático.
+            if !std::env::args().any(|arg| arg == HIDDEN_ARG) {
+                show_main_window(app.handle());
+            }
             taskbar::setup(app.handle());
             let sent = file_access::setup(app.handle()).map_err(|e| Box::<dyn std::error::Error>::from(e))?;
             app.manage(sent);

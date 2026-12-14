@@ -243,13 +243,19 @@ export const ensureConversation = (
   };
 };
 
-export const sortConversations = (conversations: Record<string, Conversation>) =>
-  Object.values(conversations).toSorted((a, b) => b.lastTimestamp - a.lastTimestamp);
+/** Fixadas em cima; dentro de cada grupo, a mais recente primeiro. */
+export const sortConversations = (
+  conversations: Record<string, Conversation>,
+  pinned: Record<string, boolean> = {},
+) =>
+  Object.values(conversations).toSorted(
+    (a, b) => Number(!!pinned[b.id]) - Number(!!pinned[a.id]) || b.lastTimestamp - a.lastTimestamp,
+  );
 
 /** Placeholder leve no lugar do conteúdo pesado: a prévia só precisa saber o tipo. */
 const LIGHT_STICKER = { kind: "sticker", sticker: { source: "url", hash: "", url: "" } } as const;
 
-const lightContent = (message: ChatMessage): ChatMessage =>
+export const lightContent = (message: ChatMessage): ChatMessage =>
   message.content.kind === "sticker" ? { ...message, content: LIGHT_STICKER } : message;
 
 /**

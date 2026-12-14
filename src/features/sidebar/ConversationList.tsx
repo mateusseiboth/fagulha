@@ -1,14 +1,51 @@
-import { Lock, MessageSquarePlus } from "lucide-react";
+import { Lock, MessageSquarePlus, Pin, PinOff } from "lucide-react";
+import { useCallback, useState, type MouseEvent } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { summarizePresence } from "@core/chat/contacts";
 import { sortConversations, type Conversation } from "@core/chat/conversationReducer";
+import { isRetracted } from "@core/chat/messageReactions";
 import { formatListTime, previewOf } from "@core/chat/preview";
+import type { ChatMessage } from "@core/xmpp/stanzas/message";
+import { ContextMenu } from "@components/ui/ContextMenu";
 import { Avatar } from "@components/ui/Avatar";
 import { cn } from "@lib/cn";
 import { useContactClients } from "@features/sidebar/useContactClients";
 import { useChatStore } from "@stores/useChatStore";
 import { useUiStore } from "@stores/useUiStore";
 import { matchesSearch, useConversationTitle } from "@features/sidebar/useConversationTitle";
+
+const usePreview = (last: ChatMessage | undefined) => {
+  const retracted = useChatStore((s) => !!last && isRetracted(s.retractions, last));
+  if (!last) return "Sem mensagens ainda";
+  const prefix = last.direction === "out" ? "Você: " : "";
+  return `${prefix}${retracted ? "Mensagem apagada" : previewOf(last.content)}`;
+};
+
+/** Botão direito na conversa: fixar no topo ou desafixar. */
+const usePinMenu = (id: string) => {
+  const pinned = useChatStore((s) => !!s.pinned[id]);
+  const togglePin = useChatStore((s) => s.togglePin);
+  const [position, setPosition] = useState<{ x: number; y: number }>();
+  const close = useCallback(() => setPosition(undefined), []);
+  const open = (event: MouseEvent) => {
+    event.preventDefault();
+    setPosition({ x: event.clientX, y: event.clientY });
+  };
+  const menu = position ? (
+    <ContextMenu
+      position={position}
+      onClose={close}
+      items={[
+        {
+          label: pinned ? "Desafixar" : "Fixar no topo",
+          icon: pinned ? <PinOff className="size-4" /> : <Pin className="size-4" />,
+          onSelect: () => togglePin(id),
+        },
+      ]}
+    />
+  ) : null;
+  return { pinned, open, menu };
+};
 
 const ConversationItem = ({ conversation }: { conversation: Conversation }) => {
   const title = useConversationTitle(conversation.id);
@@ -20,56 +57,63 @@ const ConversationItem = ({ conversation }: { conversation: Conversation }) => {
   const typing = useChatStore((s) => s.chatStates[conversation.id] === "composing");
   const open = useChatStore((s) => s.openConversation);
   const last = conversation.lastMessage;
-  const preview = last
-    ? `${last.direction === "out" ? "Você: " : ""}${previewOf(last.content)}`
-    : "Sem mensagens ainda";
+  const preview = usePreview(last);
+  const pin = usePinMenu(conversation.id);
 
   return (
-    <button
-      onClick={() => open(conversation.id, conversation.kind)}
-      className={cn(
-        "flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors hover:bg-ink-800",
-        active && "bg-gradient-to-r from-brand-500/15 to-transparent hover:from-brand-500/20",
-      )}
-    >
-      <Avatar
-        jid={conversation.id}
-        clients={clients}
-        name={title}
-        group={conversation.kind === "group"}
-        {...(show ? { show } : {})}
-      />
-      <div className="min-w-0 flex-1">
-        <div className="flex items-baseline justify-between gap-2">
-          <p
-            className={cn("truncate text-sm font-medium", conversation.unread > 0 && "text-ink-50")}
-          >
-            {title}
-          </p>
-          {last ? (
-            <span className="shrink-0 text-[11px] text-ink-500">
-              {formatListTime(last.timestamp)}
+    <>
+      <button
+        onClick={() => open(conversation.id, conversation.kind)}
+        onContextMenu={pin.open}
+        className={cn(
+          "flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors hover:bg-ink-800",
+          active && "bg-gradient-to-r from-brand-500/15 to-transparent hover:from-brand-500/20",
+        )}
+      >
+        <Avatar
+          jid={conversation.id}
+          clients={clients}
+          name={title}
+          group={conversation.kind === "group"}
+          {...(show ? { show } : {})}
+        />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-baseline justify-between gap-2">
+            <p
+              className={cn(
+                "truncate text-sm font-medium",
+                conversation.unread > 0 && "text-ink-50",
+              )}
+            >
+              {title}
+            </p>
+            <span className="flex shrink-0 items-center gap-1 text-[11px] text-ink-500">
+              {pin.pinned ? <Pin className="size-3" aria-label="Fixada" /> : null}
+              {last ? formatListTime(last.timestamp) : null}
             </span>
-          ) : null}
+          </div>
+          <div className="flex items-center gap-2">
+            {last?.encrypted ? <Lock className="size-3 shrink-0 text-ember-400/80" /> : null}
+            <p className={cn("flex-1 truncate text-xs text-ink-400", typing && "text-brand-300")}>
+              {typing ? "digitando…" : preview}
+            </p>
+            {conversation.unread > 0 ? (
+              <span className="min-w-5 shrink-0 rounded-full bg-brand-500 px-1.5 text-center text-[11px] leading-5 font-semibold text-white">
+                {conversation.unread}
+              </span>
+            ) : null}
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          {last?.encrypted ? <Lock className="size-3 shrink-0 text-ember-400/80" /> : null}
-          <p className={cn("flex-1 truncate text-xs text-ink-400", typing && "text-brand-300")}>
-            {typing ? "digitando…" : preview}
-          </p>
-          {conversation.unread > 0 ? (
-            <span className="min-w-5 shrink-0 rounded-full bg-brand-500 px-1.5 text-center text-[11px] leading-5 font-semibold text-white">
-              {conversation.unread}
-            </span>
-          ) : null}
-        </div>
-      </div>
-    </button>
+      </button>
+      {pin.menu}
+    </>
   );
 };
 
 export const ConversationList = () => {
-  const conversations = useChatStore(useShallow((s) => sortConversations(s.conversations)));
+  const conversations = useChatStore(
+    useShallow((s) => sortConversations(s.conversations, s.pinned)),
+  );
   const roster = useChatStore((s) => s.roster);
   const search = useUiStore((s) => s.search);
   const goContacts = useUiStore((s) => s.setSidebarTab);

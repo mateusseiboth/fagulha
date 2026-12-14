@@ -6,6 +6,7 @@ import { describe, expect, test } from "bun:test";
 import {
   AUTO_AWAY_AFTER_SECONDS,
   AUTO_AWAY_OPTIONS,
+  isAvailableOnProviders,
   resolvePresence,
 } from "@core/presence/presencePolicy";
 
@@ -103,5 +104,23 @@ describe("opções do tempo até ausente", () => {
       "2 minutos",
     );
     expect(AUTO_AWAY_OPTIONS.at(-1)).toEqual({ seconds: 0, label: "Nunca" });
+  });
+});
+
+describe("WhatsApp e Telegram só mostram online quando disponível", () => {
+  test("disponível e livre para conversar aparecem online", () => {
+    expect(isAvailableOnProviders({ show: "online", auto: false })).toBe(true);
+    expect(isAvailableOnProviders({ show: "chat", auto: false })).toBe(true);
+  });
+
+  test("ausente, ausente por muito tempo e ocupado nunca aparecem online", () => {
+    expect(isAvailableOnProviders({ show: "away", auto: false })).toBe(false);
+    expect(isAvailableOnProviders({ show: "xa", auto: false })).toBe(false);
+    expect(isAvailableOnProviders({ show: "dnd", auto: false })).toBe(false);
+  });
+
+  test("ausente automático por ociosidade também tira o online", () => {
+    const ocioso = resolvePresence({ manual: { show: "online" }, idleSeconds: 600, now: AGORA });
+    expect(isAvailableOnProviders(ocioso)).toBe(false);
   });
 });

@@ -13,8 +13,13 @@
     "core:window:allow-is-focused",
     "core:window:allow-set-theme",
     "notification:default",
+    "autostart:allow-enable",
+    "autostart:allow-disable",
+    "autostart:allow-is-enabled",
     "dialog:allow-save",
     "opener:allow-open-url",
+    "updater:default",
+    "process:allow-restart",
     {
       "identifier": "shell:allow-spawn",
       "allow": [

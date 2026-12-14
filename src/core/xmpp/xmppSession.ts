@@ -7,6 +7,7 @@
  */
 import { buildForwardFallback } from "@core/chat/forward";
 import { originalIdOf } from "@core/chat/messageEdit";
+import { referenceIdOf } from "@core/chat/messageReactions";
 import { createStickerPubsub } from "@core/stickers/stickerPubsub";
 import type { Element } from "@xmpp/xml";
 import type { ChatContent } from "@core/chat/chatContent";
@@ -40,7 +41,9 @@ import {
   buildReceivedMarker,
   buildMulticastMessage,
   buildOutgoingMessage,
+  buildReactions,
   buildReplyFallback,
+  buildRetraction,
   parseIncomingMessage,
   type AlertMessage,
   type ChatMessage,
@@ -50,7 +53,10 @@ import {
   type IncomingStanza,
   type Marker,
   type MessageType,
+  type ReactionEvent,
+  type RetractionEvent,
 } from "@core/xmpp/stanzas/message";
+import { buildPasswordChange } from "@core/xmpp/stanzas/register";
 import {
   buildBookmarks2Query,
   buildLegacyBookmarksQuery,
@@ -63,6 +69,7 @@ import { buildRosterQuery, parseRoster, type RosterContact } from "@core/xmpp/st
 import {
   buildVcardQuery,
   buildVcardWithPhoto,
+  parseVcardInfo,
   parseVcardPhoto,
   type VcardPhoto,
 } from "@core/xmpp/stanzas/vcard";
@@ -81,6 +88,8 @@ export interface SessionSink extends FileTransferSink {
   onAlert(alert: AlertMessage): void;
   onChatState(from: string, state: ChatState): void;
   onMarker(marker: { conversationId: string; mine: boolean; id: string; marker: Marker }): void;
+  onReaction(reaction: ReactionEvent): void;
+  onRetraction(retraction: RetractionEvent): void;
   onPresence(presence: IncomingPresence): void;
   onRoster(contacts: RosterContact[]): void;
   onBookmarks(bookmarks: RoomBookmark[]): void;
@@ -174,14 +183,10 @@ const quoteOf = (content: ChatContent) =>
 const isAttention = (content: MessageContent) =>
   content.kind === "event" && content.event === "attention";
 
-/** Na sala vale o id que a sala carimbou; na conversa direta, o id da stanza. */
-const replyIdOf = (message: ChatMessage) =>
-  message.type === "groupchat" ? (message.serverId ?? message.id) : message.id;
-
 const replyRefOf = ({ replyTo, correct }: SendRequest): ReplyRef | undefined => {
   if (correct) return correct.replyTo;
   if (!replyTo) return undefined;
-  return { id: replyIdOf(replyTo), to: replyTo.from, quote: quoteOf(replyTo.content) };
+  return { id: referenceIdOf(replyTo), to: replyTo.from, quote: quoteOf(replyTo.content) };
 };
 
 export const createXmppSession = (options: SessionOptions) => {
@@ -210,6 +215,9 @@ export const createXmppSession = (options: SessionOptions) => {
       sink.onMessages([s.message]);
     },
     alert: (s) => sink.onAlert(s.alert),
+    // Reação e "apagar" do histórico vão direto: o estado deles não depende da ordem.
+    reaction: (s) => sink.onReaction(s.reaction),
+    retraction: (s) => sink.onRetraction(s.retraction),
     chatState: (s) => sink.onChatState(s.from, s.state),
     marker: ({ kind: _kind, ...marker }) => sink.onMarker(marker),
     error: (s) => sink.onDeliveryError(s.id, s.from, s.condition),
@@ -372,6 +380,48 @@ export const createXmppSession = (options: SessionOptions) => {
     };
   };
 
+  /** Troca a minha lista de reações à mensagem (vazia tira todas). Devolve o evento para a tela. */
+  const sendReaction = async (
+    message: ChatMessage,
+    emojis: readonly string[],
+  ): Promise<ReactionEvent> => {
+    const targetId = referenceIdOf(message);
+    await connection.send(
+      buildReactions({
+        id: newId(),
+        to: message.conversationId,
+        type: message.type,
+        targetId,
+        emojis,
+      }),
+    );
+    return {
+      conversationId: message.conversationId,
+      targetId,
+      actor: "me",
+      emojis: [...emojis],
+      timestamp: now(),
+    };
+  };
+
+  /** Apaga a minha mensagem para todos (XEP-0424). */
+  const retractMessage = async (message: ChatMessage): Promise<RetractionEvent> => {
+    const targetId = referenceIdOf(message);
+    await connection.send(
+      buildRetraction({ id: newId(), to: message.conversationId, type: message.type, targetId }),
+    );
+    return { conversationId: message.conversationId, targetId, actor: "me", timestamp: now() };
+  };
+
+  const fetchContactInfo = async (jid: string) =>
+    parseVcardInfo(await connection.request(buildVcardQuery(jid)));
+
+  /** XEP-0077 com a sessão aberta. A senha vai como texto: o servidor não tem TLS. */
+  const changePassword = async (password: string) => {
+    const [username = "", domain = ""] = connection.me.split("@");
+    await connection.request(buildPasswordChange({ domain, username, password }));
+  };
+
   /** Uma página do arquivo do servidor (MAM). Sem `with` nem `room`, é o meu arquivo inteiro. */
   const queryArchive = async (
     target: { with?: string; room?: string },
@@ -503,7 +553,9 @@ export const createXmppSession = (options: SessionOptions) => {
     connection.send(buildChatState(to, state, MESSAGE_TYPE_BY_KIND[kind]));
 
   const markDisplayed = (message: ChatMessage) =>
-    connection.send(buildDisplayedMarker(message.conversationId, replyIdOf(message), message.type));
+    connection.send(
+      buildDisplayedMarker(message.conversationId, referenceIdOf(message), message.type),
+    );
 
   /** Tráfego mínimo para o servidor não derrubar a conexão ociosa (o Openfire corta em 300 s). */
   const ping = async () => {
@@ -535,7 +587,11 @@ export const createXmppSession = (options: SessionOptions) => {
     sendChatState,
     markDisplayed,
     fetchPhoto,
+    fetchContactInfo,
     publishAvatar,
+    sendReaction,
+    retractMessage,
+    changePassword,
     sendFile: files.sendFile,
     sendFiles: files.sendFiles,
     cancelTransfer: files.cancelTransfer,

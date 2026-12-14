@@ -198,3 +198,14 @@ func TestAwaitStartReturnsWhenReady(t *testing.T) {
 		t.Fatalf("pronto não é erro: %v", err)
 	}
 }
+
+func TestStartsUnavailableAndRemembersAvailabilityBeforeStart(t *testing.T) {
+	client, _ := newOfflineClient(t)
+	before := client.isAvailable()
+
+	err := client.SetAvailable(context.Background(), true)
+
+	if before || err != nil || !client.isAvailable() {
+		t.Fatalf("presença inesperada: antes %v, erro %v, depois %v", before, err, client.isAvailable())
+	}
+}

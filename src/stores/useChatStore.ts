@@ -18,7 +18,20 @@ import type {
   ConversationKind,
   LockSetting,
 } from "@core/encryption/encryptionPolicy";
-import type { AlertMessage, ChatMessage, ChatState, Marker } from "@core/xmpp/stanzas/message";
+import type {
+  AlertMessage,
+  ChatMessage,
+  ChatState,
+  Marker,
+  ReactionEvent,
+  RetractionEvent,
+} from "@core/xmpp/stanzas/message";
+import {
+  applyReaction,
+  applyRetraction,
+  type ReactionsState,
+  type RetractionsState,
+} from "@core/chat/messageReactions";
 import { applyMarker, type MarkerState } from "@core/chat/messageStatus";
 import type { RoomBookmark } from "@core/xmpp/stanzas/muc";
 import type { ContactShow, IncomingPresence } from "@core/xmpp/stanzas/presence";
@@ -44,6 +57,10 @@ interface ChatStore extends ConversationState {
   replyTo?: ChatMessage;
   historyComplete: Record<string, boolean>;
   markers: MarkerState;
+  reactions: ReactionsState;
+  retractions: RetractionsState;
+  /** Conversas fixadas no topo da lista. */
+  pinned: Record<string, boolean>;
 
   addMessages(messages: ChatMessage[], options?: { fromHistory?: boolean }): void;
   openConversation(id: string, kind: ConversationKind): void;
@@ -65,6 +82,9 @@ interface ChatStore extends ConversationState {
     id: string;
     marker: Marker;
   }): void;
+  applyReaction(reaction: ReactionEvent): void;
+  applyRetraction(retraction: RetractionEvent): void;
+  togglePin(conversationId: string): void;
   clientsOf(jid: string): ClientFamily[];
   lockOf(conversationId: string): LockSetting;
   reset(): void;
@@ -83,6 +103,8 @@ const EMPTY = {
   replyTo: undefined,
   historyComplete: {},
   markers: {},
+  reactions: {},
+  retractions: {},
 };
 
 type PresenceApplier = (state: ChatStore, presence: IncomingPresence) => Partial<ChatStore>;
@@ -112,6 +134,7 @@ export const useChatStore = create<ChatStore>()(
       ...EMPTY,
       lastKnownClients: {},
       locks: {},
+      pinned: {},
 
       addMessages: (messages, options) =>
         set((s) =>
@@ -151,6 +174,15 @@ export const useChatStore = create<ChatStore>()(
             ? markConversationRead(s, marker.conversationId)
             : { markers: applyMarker(s.markers, marker, s.messages[marker.conversationId]) },
         ),
+      applyReaction: (reaction) =>
+        set((s) => ({ reactions: applyReaction(s.reactions, reaction) })),
+      applyRetraction: (retraction) =>
+        set((s) => ({ retractions: applyRetraction(s.retractions, retraction) })),
+      togglePin: (conversationId) =>
+        set((s) => {
+          const { [conversationId]: wasPinned, ...others } = s.pinned;
+          return { pinned: wasPinned ? others : { ...others, [conversationId]: true } };
+        }),
       lockOf: (conversationId) => get().locks[conversationId] ?? "auto",
       reset: () => set(EMPTY),
     }),
@@ -162,6 +194,10 @@ export const useChatStore = create<ChatStore>()(
         lastKnownClients: s.lastKnownClients,
         conversations: compactForStorage(s.conversations),
         markers: s.markers,
+        // O servidor pode não guardar reação no histórico: o que já se viu fica neste computador.
+        reactions: s.reactions,
+        retractions: s.retractions,
+        pinned: s.pinned,
       }),
     },
   ),

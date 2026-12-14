@@ -36,20 +36,29 @@ export const ChatHeader = ({
   const show = useChatStore((s) =>
     kind === "direct" ? summarizePresence(s.presences, conversationId) : undefined,
   );
+  const openContactCard = useUiStore((s) => s.openContactCard);
+  const canOpenCard = kind === "direct";
 
   return (
     <header className="relative z-20 flex h-16 shrink-0 items-center gap-3 border-b border-ink-800 bg-ink-900/70 px-6 backdrop-blur-xl">
-      <Avatar
-        jid={conversationId}
-        clients={clients}
-        name={title}
-        group={kind === "group"}
-        {...(show ? { show } : {})}
-      />
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-[15px] font-semibold">{title}</p>
-        <p className="truncate text-xs text-ink-400">{subtitle}</p>
-      </div>
+      <button
+        onClick={() => openContactCard(conversationId)}
+        disabled={!canOpenCard}
+        title={canOpenCard ? "Ver ficha do contato" : undefined}
+        className="flex min-w-0 flex-1 items-center gap-3 rounded-xl text-left enabled:hover:opacity-90"
+      >
+        <Avatar
+          jid={conversationId}
+          clients={clients}
+          name={title}
+          group={kind === "group"}
+          {...(show ? { show } : {})}
+        />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[15px] font-semibold">{title}</p>
+          <p className="truncate text-xs text-ink-400">{subtitle}</p>
+        </div>
+      </button>
       <IconButton
         onClick={() => setSearchOpen(!searchOpen)}
         active={searchOpen}

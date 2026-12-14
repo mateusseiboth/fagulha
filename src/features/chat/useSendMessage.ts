@@ -59,3 +59,21 @@ export const useSendMulticast = () =>
       content: MessageContent;
     }) => requireSession().sendMulticast(request),
   });
+
+/** Liga ou desliga um emoji meu na mensagem. A lista inteira vai junto (XEP-0444). */
+export const useReactToMessage = () =>
+  useMutation({
+    mutationFn: async ({ message, emojis }: { message: ChatMessage; emojis: string[] }) => {
+      const reaction = await requireSession().sendReaction(message, emojis);
+      useChatStore.getState().applyReaction(reaction);
+    },
+  });
+
+/** Apaga a minha mensagem aqui e em quem recebeu. */
+export const useRetractMessage = () =>
+  useMutation({
+    mutationFn: async (message: ChatMessage) => {
+      const retraction = await requireSession().retractMessage(message);
+      useChatStore.getState().applyRetraction(retraction);
+    },
+  });

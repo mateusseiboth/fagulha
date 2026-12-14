@@ -22,8 +22,9 @@
       "@hooks/*": ["./src/hooks/*"],
       "@lib/*": ["./src/lib/*"],
       "@test/*": ["./src/__tests__/support/*"],
-      "@assets/*": ["./src/assets/*"]
+      "@assets/*": ["./src/assets/*"],
+      "@update-server/*": ["./update-server/src/*"]
     }
   },
-  "include": ["src", "vite.config.ts"]
+  "include": ["src", "update-server/src", "vite.config.ts"]
 }

@@ -30,7 +30,12 @@ export interface ResolvedPresence extends ManualPresence {
   idleSince?: string;
 }
 
-const AUTO_AWAY_SHOWS = new Set<PresenceShow>(["online", "chat"]);
+/** Presenças de quem está no PC e livre: só elas caem para ausente e só elas aparecem online fora do XMPP. */
+const AVAILABLE_SHOWS = new Set<PresenceShow>(["online", "chat"]);
+
+/** WhatsApp e Telegram só conhecem online ou não: ausente e ocupado escondem o online. */
+export const isAvailableOnProviders = (presence: ResolvedPresence) =>
+  AVAILABLE_SHOWS.has(presence.show);
 
 const withStatus = (status?: string) => (status ? { status } : {});
 
@@ -47,7 +52,7 @@ export const resolvePresence = ({
   awayAfterSeconds?: number;
 }): ResolvedPresence => {
   const isIdle = awayAfterSeconds > 0 && idleSeconds >= awayAfterSeconds;
-  if (!isIdle || !AUTO_AWAY_SHOWS.has(manual.show))
+  if (!isIdle || !AVAILABLE_SHOWS.has(manual.show))
     return { show: manual.show, ...withStatus(manual.status), auto: false };
 
   return {

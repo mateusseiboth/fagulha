@@ -200,6 +200,7 @@ interface Member {
 | Método                   | Params                                                      | Result                                                                     |
 | ------------------------ | ----------------------------------------------------------- | -------------------------------------------------------------------------- |
 | `<p>.presence.subscribe` | `{ chatId }`                                                | `{}` passa a receber `<p>.presence` daquele contato (WhatsApp exige pedir) |
+| `<p>.presence.set`       | `{ available }`                                             | `{}` online só com `true`; vale desconectado e a cada conexão              |
 | `<p>.typing.send`        | `{ chatId, state: "composing" \| "recording" \| "paused" }` | `{}`                                                                       |
 | `<p>.messages.react`     | `{ chatId, messageId, emoji }`                              | `{}` emoji vazio tira a reação                                             |
 | `<p>.messages.delete`    | `{ chatId, messageId, forEveryone }`                        | `{}`                                                                       |

@@ -33,6 +33,7 @@ type fakeClient struct {
 	lastText      chat.OutgoingText
 	lastRead      domain.Message
 	lastMedia     chat.OutgoingMedia
+	available     bool
 	avatar        []byte
 	download      []byte
 }

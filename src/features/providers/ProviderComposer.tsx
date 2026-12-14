@@ -26,6 +26,8 @@ import {
 import { AccountStickerPicker } from "@features/providers/AccountStickerPicker";
 import { useSendProviderMessage } from "@features/providers/useProviderMessages";
 import { useVoiceRecorder } from "@features/providers/useVoiceRecorder";
+import { useDraft } from "@stores/useDraftStore";
+import { SpellTextarea } from "@features/spelling/SpellTextarea";
 import { composerKey } from "@features/providers/composerKey";
 
 const PROVIDER_NAME: Record<ExternalProvider, string> = {
@@ -105,7 +107,7 @@ export const ProviderComposer = ({
   onClearReply: () => void;
 }) => {
   const key = composerKey(provider, chatId);
-  const [text, setText] = useState("");
+  const [text, setText] = useDraft(key);
   const [picker, setPicker] = useState(false);
   const pickerRef = useRef<HTMLDivElement>(null);
   const closePicker = useCallback(() => setPicker(false), []);
@@ -279,15 +281,16 @@ export const ProviderComposer = ({
             <IconButton onClick={() => void pickFiles()} title="Anexar arquivo">
               <Paperclip className="size-5" />
             </IconButton>
-            <textarea
+            <SpellTextarea
               ref={textareaRef}
               rows={1}
               value={text}
-              onChange={(e) => setText(e.target.value)}
+              onValueChange={setText}
               onKeyDown={onKeyDown}
               onPaste={onPaste}
               placeholder={`Mensagem no ${PROVIDER_NAME[provider]}`}
-              className="selectable max-h-60 min-h-9 flex-1 resize-none bg-transparent px-2 py-2 text-[14.5px] outline-none placeholder:text-ink-500"
+              wrapperClassName="flex-1"
+              className="selectable max-h-60 min-h-9 resize-none bg-transparent px-2 py-2 text-[14.5px] outline-none placeholder:text-ink-500"
             />
             {canSend ? (
               <button
