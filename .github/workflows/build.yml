@@ -1,7 +1,10 @@
-# Checagem e build a cada push; a tag v* publica a atualização no servidor da empresa.
+# Uma execução por versão: a tag v* checa, builda e publica a atualização no servidor da empresa.
+# Push na main sozinho não dispara nada (o portão local `bun run check` vem antes do commit); sem
+# isso, empurrar a main com a tag rodava o build completo duas vezes.
 #
-#   push na main / PR  -> oxfmt, oxlint, tsc, testes (bun e go) e build do .rpm e do .exe
-#   tag vX.Y.Z         -> o mesmo + latest.json + upload para o servidor de atualização
+#   tag vX.Y.Z         -> oxfmt, oxlint, tsc, testes (bun e go), build do .rpm e do .exe,
+#                         latest.json e upload para o servidor de atualização
+#   PR / manual        -> o mesmo, sem publicar
 #
 # Secrets: TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD (assinatura do updater),
 # FAGULHA_UPDATE_UPLOAD_URL e FAGULHA_UPDATE_UPLOAD_KEY (rota e chave do upload).
@@ -9,9 +12,7 @@ name: Build
 
 on:
   push:
-    branches: [main]
     tags: ["v*"]
-    paths-ignore: ["**.md", "docs/**"]
   pull_request:
   workflow_dispatch:
 
