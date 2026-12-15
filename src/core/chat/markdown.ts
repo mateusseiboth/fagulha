@@ -142,10 +142,23 @@ const needsGapBefore = (lines: string[], i: number) =>
  * Tabela colada na linha de cima (sem linha em branco) vira continuação do parágrafo ou do item
  * de lista e aparece como texto. No chat ninguém lembra da linha em branco: ela entra sozinha.
  */
-export const separateTables = (text: string) => {
+const separateTables = (text: string) => {
   const lines = text.split("\n");
   return lines.map((line, i) => (needsGapBefore(lines, i) ? `\n${line}` : line)).join("\n");
 };
+
+/** Código inline (fica como está) ou `*` entre dois algarismos. */
+const CODE_OR_DIGIT_ASTERISK = /(`+)[\s\S]*?\1|(?<=\d)\*(?=\d)/g;
+
+/**
+ * Conta como `2*3*4` é multiplicação, não itálico: o `*` entre algarismos sai escapado. Dentro de
+ * código inline o texto não muda, senão a barra apareceria.
+ */
+export const escapeDigitAsterisks = (text: string) =>
+  text.replace(CODE_OR_DIGIT_ASTERISK, (match, ticks?: string) => (ticks ? match : "\\*"));
+
+/** Ajustes de chat aplicados ao texto antes do markdown. */
+export const prepareMarkdown = (text: string) => escapeDigitAsterisks(separateTables(text));
 
 /** Prévia (lista lateral, notificação) não pode entregar o spoiler. */
 export const hideSpoilers = (text: string) => text.replace(/\|\|[^|\n]+\|\|/g, "[spoiler]");

@@ -4,7 +4,7 @@ import type { Element, ElementContent } from "hast";
 import {
   MARKDOWN_PLUGINS,
   REHYPE_PLUGINS,
-  separateTables,
+  prepareMarkdown,
   SPOILER_ELEMENT,
 } from "@core/chat/markdown";
 import { cn } from "@lib/cn";
@@ -151,7 +151,7 @@ export const MarkdownText = ({ text }: { text: string }) => (
       rehypePlugins={REHYPE_PLUGINS}
       components={COMPONENTS}
     >
-      {separateTables(text)}
+      {prepareMarkdown(text)}
     </Markdown>
   </div>
 );
