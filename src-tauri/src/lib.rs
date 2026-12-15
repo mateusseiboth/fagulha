@@ -15,7 +15,7 @@ mod taskbar;
 mod transfers;
 mod tray;
 
-use tauri::{DragDropEvent, Manager, WindowEvent};
+use tauri::{DragDropEvent, Manager, WebviewWindowBuilder, WindowEvent};
 
 pub(crate) const MAIN_WINDOW: &str = "main";
 
@@ -44,6 +44,55 @@ fn configure_webkit() {
     #[cfg(target_os = "linux")]
     if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
         std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    }
+}
+
+/// Como a janela nasce, na ordem: escondida (o normal: a página aparece já pronta, sem o clarão
+/// branco) e, se o WebView2 recusar, visível.
+const WINDOW_VISIBILITY: [bool; 2] = [false, true];
+
+/// Cria a janela principal (`"create": false` no tauri.conf.json) e diz se ela nasceu visível.
+///
+/// Numa sessão do Windows que ficou muito tempo aberta (máquina de um usuário, 2026-12-15), o WebView2 passou a
+/// recusar janela-mãe escondida com "identificador da janela inválido" (0x80070578) e o app fechava;
+/// a mesma janela visível funciona, e reiniciar o Windows resolve. Programas Java da máquina tinham o
+/// mesmo erro. Cada recusa vai para o log com [JANELA].
+fn create_main_window(app: &tauri::App) -> Result<bool, Box<dyn std::error::Error>> {
+    let config = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == MAIN_WINDOW)
+        .cloned()
+        .ok_or("janela principal fora do tauri.conf.json")?;
+    let mut last_error = String::new();
+    for visible in WINDOW_VISIBILITY {
+        let built = WebviewWindowBuilder::from_config(app.handle(), &config)?
+            .visible(visible)
+            .build();
+        match built {
+            Ok(_) => {
+                app_log::append(app.handle(), "JANELA", &format!("criada (visível: {visible})"));
+                return Ok(visible);
+            }
+            Err(error) => {
+                last_error = error.to_string();
+                let line = format!("recusada (visível: {visible}): {last_error}");
+                app_log::append(app.handle(), "JANELA", &line);
+                if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+                    let _ = window.destroy();
+                }
+            }
+        }
+    }
+    Err(format!("o WebView2 recusou a janela escondida e a visível: {last_error}").into())
+}
+
+/// Esconde a janela principal (início automático, que fica só na bandeja).
+fn hide_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+        let _ = window.hide();
     }
 }
 
@@ -108,11 +157,15 @@ pub fn run() {
             let version = app.package_info().version.to_string();
             let how = if hidden { "na bandeja (início automático)" } else { "com a janela" };
             app_log::append(app.handle(), "INICIO", &format!("Fagulha {version} abrindo {how}"));
+            let created_visible = create_main_window(app)?;
             tray::setup(app.handle())?;
             spelling::setup();
-            // A janela nasce escondida (tauri.conf.json): só aparece quando não é o início automático.
-            if !hidden {
-                show_main_window(app.handle());
+            // Aparece só fora do início automático. Se teve de nascer visível, o início automático
+            // a esconde logo em seguida.
+            match (hidden, created_visible) {
+                (false, _) => show_main_window(app.handle()),
+                (true, true) => hide_main_window(app.handle()),
+                (true, false) => {}
             }
             taskbar::setup(app.handle());
             let sent = file_access::setup(app.handle()).map_err(|e| Box::<dyn std::error::Error>::from(e))?;
