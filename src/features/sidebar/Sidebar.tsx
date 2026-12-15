@@ -1,4 +1,5 @@
-import { Search } from "lucide-react";
+import { Search, TextSearch } from "lucide-react";
+import { IconButton } from "@components/ui/Button";
 import { cn } from "@lib/cn";
 import { useAccountStore } from "@stores/useAccountStore";
 import { useUiStore, type SidebarTab } from "@stores/useUiStore";
@@ -47,14 +48,23 @@ export const Sidebar = () => {
             </span>
           ) : null}
         </div>
-        <div className="relative">
-          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-500" />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar"
-            className="h-9 w-full rounded-xl bg-ink-800 pr-3 pl-9 text-sm text-ink-100 placeholder:text-ink-500 outline-none focus:ring-2 focus:ring-brand-500/30 selectable"
-          />
+        <div className="flex gap-1.5">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-500" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Buscar"
+              className="h-9 w-full rounded-xl bg-ink-800 pr-3 pl-9 text-sm text-ink-100 placeholder:text-ink-500 outline-none focus:ring-2 focus:ring-brand-500/30 selectable"
+            />
+          </div>
+          <IconButton
+            onClick={() => useUiStore.getState().setGlobalSearchOpen(true)}
+            title="Buscar nas mensagens de todas as conversas (Ctrl+Shift+F)"
+            className="size-9 shrink-0 rounded-xl bg-ink-800"
+          >
+            <TextSearch className="size-4" />
+          </IconButton>
         </div>
         <div className="mt-3 flex gap-1 rounded-xl bg-ink-850 p-1">
           {TABS.map((t) => (

@@ -19,6 +19,8 @@ interface UiStore {
   contactCard?: string;
   /** Ctrl+J: caixa para ir direto a uma conversa. */
   switcherOpen: boolean;
+  /** Ctrl+Shift+F: busca em todas as conversas. */
+  globalSearchOpen: boolean;
   setProvider(provider: Provider): void;
   toggleExternal(): void;
   setSidebarTab(tab: SidebarTab): void;
@@ -31,6 +33,7 @@ interface UiStore {
   openContactCard(jid: string): void;
   closeContactCard(): void;
   setSwitcherOpen(open: boolean): void;
+  setGlobalSearchOpen(open: boolean): void;
 }
 
 export const useUiStore = create<UiStore>()((set) => ({
@@ -42,6 +45,7 @@ export const useUiStore = create<UiStore>()((set) => ({
   galleryOpen: false,
   searchOpen: false,
   switcherOpen: false,
+  globalSearchOpen: false,
   // Ir para WhatsApp/Telegram (clique na notificação) mostra os botões, senão a aba some da barra.
   setProvider: (provider) =>
     set((s) => ({ provider, externalVisible: s.externalVisible || provider !== "xmpp" })),
@@ -61,4 +65,5 @@ export const useUiStore = create<UiStore>()((set) => ({
   openContactCard: (contactCard) => set({ contactCard }),
   closeContactCard: () => set({ contactCard: undefined }),
   setSwitcherOpen: (switcherOpen) => set({ switcherOpen }),
+  setGlobalSearchOpen: (globalSearchOpen) => set({ globalSearchOpen }),
 }));

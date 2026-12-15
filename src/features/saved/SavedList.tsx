@@ -1,10 +1,9 @@
 import { BellRing, Star, X } from "lucide-react";
 import { formatListTime, previewOf } from "@core/chat/preview";
 import type { ChatMessage } from "@core/xmpp/stanzas/message";
-import { useChatStore } from "@stores/useChatStore";
 import { useSavedStore } from "@stores/useSavedStore";
-import { useUiStore } from "@stores/useUiStore";
 import { displayNameOf } from "@features/xmpp/storeSink";
+import { openMessage } from "@features/chat/openMessage";
 
 const timeFormat = new Intl.DateTimeFormat("pt-BR", {
   weekday: "short",
@@ -13,21 +12,6 @@ const timeFormat = new Intl.DateTimeFormat("pt-BR", {
   hour: "2-digit",
   minute: "2-digit",
 });
-
-const HIGHLIGHT_MS = 4000;
-
-/** Abre a conversa e, se a mensagem estiver carregada, rola até ela e destaca por um instante. */
-const goTo = (message: ChatMessage) => {
-  useChatStore
-    .getState()
-    .openConversation(message.conversationId, message.type === "groupchat" ? "group" : "direct");
-  const ui = useUiStore.getState();
-  ui.setSidebarTab("conversations");
-  ui.focusMessage(message.id);
-  window.setTimeout(() => {
-    if (useUiStore.getState().focusMessageId === message.id) ui.focusMessage(undefined);
-  }, HIGHLIGHT_MS);
-};
 
 const authorOf = (message: ChatMessage) => {
   if (message.direction === "out") return "Você";
@@ -46,7 +30,7 @@ const Item = ({
   removeLabel: string;
 }) => (
   <div className="group relative rounded-2xl hover:bg-ink-800">
-    <button onClick={() => goTo(message)} className="w-full px-3 py-2.5 pr-10 text-left">
+    <button onClick={() => openMessage(message)} className="w-full px-3 py-2.5 pr-10 text-left">
       <p className="flex items-baseline justify-between gap-2 text-xs text-ink-500">
         <span className="truncate font-medium text-ink-300">
           {authorOf(message)} · {displayNameOf(message.conversationId)}

@@ -132,6 +132,7 @@ export interface SendRequest {
 }
 
 const HISTORY_PAGE_SIZE = 50;
+const ARCHIVE_PAGE_SIZE = 100;
 
 /** Depois de tantas páginas só de repetidas, pula por tempo em vez de página a página. */
 const REPEATED_PAGES_BEFORE_TIME_JUMP = 2;
@@ -485,6 +486,13 @@ export const createXmppSession = (options: SessionOptions) => {
   }) => queryArchive(HISTORY_TARGET[kind](conversationId), before);
 
   /**
+   * Uma página do arquivo para o índice da busca: o meu inteiro (`{}`, todas as diretas) ou o de
+   * uma sala (`{ room }`). Páginas maiores: é leitura em segundo plano, não a rolagem da tela.
+   */
+  const loadArchivePage = (target: { room?: string }, before?: string, max = ARCHIVE_PAGE_SIZE) =>
+    queryArchive(target, before, max);
+
+  /**
    * Página anterior com algo NOVO. Um cliente que reenvia a mesma mensagem em loop (o Dino do
    * Camila mandou o mesmo "4" milhares de vezes com o mesmo id) enche páginas inteiras de
    * repetidas: sem pular, a rolagem não acha nada novo e parece travada.
@@ -586,6 +594,7 @@ export const createXmppSession = (options: SessionOptions) => {
     loadRecentMessages,
     loadLastMessages,
     loadOlder,
+    loadArchivePage,
     sendMulticast,
     publishPresence,
     joinRoom,

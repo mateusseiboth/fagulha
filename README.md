@@ -45,6 +45,11 @@ Mensageiro desktop (Windows e Linux) para o Openfire da empresa, compatível com
   às 8h ou data e hora à escolha). As agendadas ficam numa faixa em cima do campo, com enviar
   agora, editar e cancelar. Guardadas neste computador, por conta: com o app fechado na hora, saem
   quando ele abrir e conectar (20 s depois de conectar, para as salas já estarem de volta).
+- **Buscar em todas as conversas** (Ctrl+Shift+F ou o botão ao lado do "Buscar" da lista): procura no
+  texto já decifrado (inclusive o cifrado) e no nome dos arquivos, sem acento e sem caixa. Abre a
+  conversa na mensagem, puxando o histórico até ela. O índice fica neste computador (IndexedDB, um
+  por conta): entra tudo que chega e, em segundo plano, o histórico inteiro do servidor (o meu
+  arquivo e o de cada sala), continuando de onde parou. Só as conversas da empresa.
 - **Prévia de link**: título, descrição e imagem do primeiro link da mensagem, buscados pelo Rust
   (`link_preview`, até 512 KB do HTML, 8 s). Link em código ou spoiler não ganha prévia. Desliga
   em Configurações.

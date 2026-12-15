@@ -3,7 +3,7 @@
  * conectar. Envio que falha volta para a fila e tenta na próxima volta.
  */
 import { useEffect } from "react";
-import { useAccountStore } from "@stores/useAccountStore";
+import { currentAccount, useAccountStore } from "@stores/useAccountStore";
 import { useChatStore } from "@stores/useChatStore";
 import { useScheduledStore, type ScheduledMessage } from "@stores/useScheduledStore";
 import { playEffects } from "@features/effects/playEffects";
@@ -12,12 +12,6 @@ import { getSession } from "@features/xmpp/xmppRuntime";
 const CHECK_MS = 15_000;
 /** Logo depois de conectar as salas ainda estão entrando: mensagem para sala se perderia. */
 const SETTLE_MS = 20_000;
-
-/** A conta que está usando o app agora. */
-export const currentAccount = () => {
-  const { username, domain } = useAccountStore.getState().saved;
-  return `${username}@${domain}`;
-};
 
 const send = async ({ conversationId, kind, content, replyTo }: ScheduledMessage) => {
   const session = getSession();

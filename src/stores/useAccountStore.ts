@@ -30,6 +30,12 @@ interface AccountStore {
   setMe(me: string | undefined): void;
 }
 
+/** A conta que está usando o app agora (`usuário@domínio`). */
+export const currentAccount = () => {
+  const { username, domain } = useAccountStore.getState().saved;
+  return `${username}@${domain}`;
+};
+
 export const useAccountStore = create<AccountStore>()(
   persist(
     (set) => ({

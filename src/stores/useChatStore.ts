@@ -128,6 +128,15 @@ const PRESENCE_APPLIERS: Partial<Record<IncomingPresence["kind"], PresenceApplie
   },
 };
 
+type MessagesListener = (messages: readonly ChatMessage[]) => void;
+const messagesListeners = new Set<MessagesListener>();
+
+/** Toda mensagem que entra na store (ao vivo e do histórico), já decifrada. Devolve o "desligar". */
+export const onMessagesAdded = (listener: MessagesListener) => {
+  messagesListeners.add(listener);
+  return () => void messagesListeners.delete(listener);
+};
+
 export const useChatStore = create<ChatStore>()(
   persist(
     (set, get) => ({
@@ -136,13 +145,15 @@ export const useChatStore = create<ChatStore>()(
       locks: {},
       pinned: {},
 
-      addMessages: (messages, options) =>
+      addMessages: (messages, options) => {
         set((s) =>
           insertMessages(s, messages, {
             activeId: isWindowFocused() ? s.activeId : undefined,
             ...(options?.fromHistory ? { fromHistory: true } : {}),
           }),
-        ),
+        );
+        messagesListeners.forEach((listener) => listener(messages));
+      },
       openConversation: (id, kind) =>
         set((s) => ({
           ...markConversationRead(ensureConversation(s, id, kind), id),

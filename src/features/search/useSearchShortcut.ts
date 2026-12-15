@@ -6,6 +6,8 @@ export const useSearchShortcut = () => {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "f") return;
+      // Ctrl+Shift+F é a busca em todas as conversas.
+      if (event.shiftKey) return;
       event.preventDefault();
       useUiStore.getState().setSearchOpen(true);
     };

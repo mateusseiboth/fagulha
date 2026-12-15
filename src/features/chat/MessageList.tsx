@@ -121,6 +121,15 @@ export const MessageList = ({
   // O StrictMode desmonta e monta os efeitos: posiciona de novo.
   useLayoutEffect(() => () => void (isPositioned.current = false), []);
 
+  // Mensagem que não está carregada (busca em todas as conversas, salvas antigas): puxa o
+  // histórico, página a página, até ela aparecer.
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = history;
+  useEffect(() => {
+    if (!focusId || !hasNextPage || isFetchingNextPage) return;
+    if (items.some((i) => i.key === focusId)) return;
+    void fetchNextPage();
+  }, [focusId, items, hasNextPage, isFetchingNextPage, fetchNextPage]);
+
   // A busca escolheu uma mensagem: rola até ela, no meio da tela.
   useEffect(() => {
     if (!focusId) return;

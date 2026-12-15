@@ -17,7 +17,7 @@ const SEARCHABLE_TEXT: {
   event: () => "",
 };
 
-const textOf = (content: ChatContent) =>
+export const searchableTextOf = (content: ChatContent) =>
   (SEARCHABLE_TEXT[content.kind] as (c: ChatContent) => string)(content);
 
 /** Ids das mensagens que contêm o termo, na ordem da conversa. */
@@ -25,6 +25,6 @@ export const searchMessages = (messages: readonly ChatMessage[], term: string) =
   const needle = normalizeSearch(term.trim());
   if (!needle) return [];
   return messages
-    .filter((m) => normalizeSearch(textOf(m.content)).includes(needle))
+    .filter((m) => normalizeSearch(searchableTextOf(m.content)).includes(needle))
     .map((m) => m.id);
 };
