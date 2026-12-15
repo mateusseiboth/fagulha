@@ -47,10 +47,18 @@ fn configure_webkit() {
     }
 }
 
+/// Abrir de novo com o app já rodando só pede à cópia aberta que mostre a janela. Se ela estiver
+/// travada nada aparece: a linha no log é o que mostra que foi isso.
+fn on_second_instance(app: &tauri::AppHandle) {
+    app_log::append(app, "INICIO", "aberto de novo: mostrando a janela da cópia que já roda");
+    show_main_window(app);
+}
+
 pub fn run() {
+    app_log::install_panic_hook();
     configure_webkit();
     tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main_window(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| on_second_instance(app)))
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
@@ -96,10 +104,14 @@ pub fn run() {
             link_preview::link_preview,
         ])
         .setup(|app| {
+            let hidden = std::env::args().any(|arg| arg == HIDDEN_ARG);
+            let version = app.package_info().version.to_string();
+            let how = if hidden { "na bandeja (início automático)" } else { "com a janela" };
+            app_log::append(app.handle(), "INICIO", &format!("Fagulha {version} abrindo {how}"));
             tray::setup(app.handle())?;
             spelling::setup();
             // A janela nasce escondida (tauri.conf.json): só aparece quando não é o início automático.
-            if !std::env::args().any(|arg| arg == HIDDEN_ARG) {
+            if !hidden {
                 show_main_window(app.handle());
             }
             taskbar::setup(app.handle());
