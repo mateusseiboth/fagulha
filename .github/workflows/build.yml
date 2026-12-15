@@ -7,7 +7,9 @@
 #   PR / manual        -> o mesmo, sem publicar
 #
 # Secrets: TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD (assinatura do updater),
-# FAGULHA_UPDATE_UPLOAD_URL e FAGULHA_UPDATE_UPLOAD_KEY (rota e chave do upload).
+# TAURI_SIGNING_RPM_KEY, TAURI_SIGNING_RPM_KEY_PASSPHRASE (assinatura GPG do .rpm: o rpm 6 do
+# Fedora recusa pacote sem assinatura), FAGULHA_UPDATE_UPLOAD_URL e FAGULHA_UPDATE_UPLOAD_KEY
+# (rota e chave do upload).
 name: Build
 
 on:
@@ -83,13 +85,30 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf rpm
+      - name: Chave do rpm
+        if: runner.os == 'Linux' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAURI_SIGNING_RPM_KEY: ${{ secrets.TAURI_SIGNING_RPM_KEY }}
+        run: '[ -n "$TAURI_SIGNING_RPM_KEY" ] || { echo "Configure TAURI_SIGNING_RPM_KEY"; exit 1; }'
       - run: bun install --frozen-lockfile
       - name: Build assinado
         run: bun tauri build --bundles ${{ matrix.bundle }}
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAURI_SIGNING_RPM_KEY: ${{ secrets.TAURI_SIGNING_RPM_KEY }}
+          TAURI_SIGNING_RPM_KEY_PASSPHRASE: ${{ secrets.TAURI_SIGNING_RPM_KEY_PASSPHRASE }}
+      # Sem assinatura que confira com a chave pública do repositório, o app instalado não atualiza.
+      - name: Assinatura do rpm
+        if: runner.os == 'Linux' && startsWith(github.ref, 'refs/tags/v')
+        run: |
+          db=$(mktemp -d)
+          rpmkeys --dbpath "$db" --import src-tauri/rpm/fagulha-rpm.asc
+          for pkg in src-tauri/target/release/bundle/rpm/*.rpm; do
+            rpmkeys --dbpath "$db" -Kv "$pkg"
+            rpmkeys --dbpath "$db" -K "$pkg" | grep -q "signatures OK" || { echo "$pkg sem assinatura válida"; exit 1; }
+          done
       - uses: actions/upload-artifact@v5
         with:
           name: fagulha-${{ matrix.bundle }}
@@ -113,7 +132,10 @@ jobs:
           path: release
           merge-multiple: true
       - name: latest.json
-        run: bun update-server/src/cli/buildManifest.ts release
+        run: |
+          bun update-server/src/cli/buildManifest.ts release
+          # Chave pública do rpm: cada máquina Linux importa uma vez (README, "Atualização automática").
+          cp src-tauri/rpm/fagulha-rpm.asc release/
         env:
           RELEASE_NOTES: ${{ github.event.head_commit.message }}
       # Instaladores primeiro, latest.json por último: o app só vê a versão nova quando tudo já está lá.
