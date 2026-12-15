@@ -1,4 +1,4 @@
-import { Camera, Clock, Download, KeyRound, Loader2, Palmtree, Power } from "lucide-react";
+import { Camera, Clock, Download, KeyRound, Link2, Loader2, Palmtree, Power } from "lucide-react";
 import { AUTO_AWAY_OPTIONS } from "@core/presence/presencePolicy";
 import { useRef, useState } from "react";
 import { Avatar } from "@components/ui/Avatar";
@@ -195,6 +195,21 @@ const StartupSection = () => {
   );
 };
 
+const LinkPreviewSection = () => {
+  const enabled = useSettingsStore((s) => s.linkPreviews);
+  const toggle = useSettingsStore((s) => s.toggleLinkPreviews);
+  return (
+    <Section icon={<Link2 className="size-4" />} title="Prévia de links">
+      <label className="flex cursor-pointer items-center justify-between gap-3">
+        <span className="text-sm text-ink-300">
+          Mostrar título e imagem dos links nas conversas
+        </span>
+        <Switch on={enabled} onToggle={toggle} />
+      </label>
+    </Section>
+  );
+};
+
 type UpdateCheck = ReturnType<typeof useAvailableUpdate>;
 type UpdateStatus = "checking" | "error" | "available" | "latest" | "idle";
 
@@ -308,6 +323,7 @@ export const SettingsDialog = () => {
         <AwaySection />
         <VacationSection />
         <StartupSection />
+        <LinkPreviewSection />
         <UpdateSection />
         <PasswordSection />
       </div>

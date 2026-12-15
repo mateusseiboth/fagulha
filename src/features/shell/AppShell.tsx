@@ -16,6 +16,7 @@ import { ProviderRail } from "@features/shell/ProviderRail";
 import { Sidebar } from "@features/sidebar/Sidebar";
 import { ContactCard } from "@features/contacts/ContactCard";
 import { useReminders } from "@features/saved/useReminders";
+import { useScheduledSender } from "@features/chat/scheduledSender";
 import { useAutostartDefault } from "@features/settings/useAutostart";
 import { QuickSwitcher } from "@features/switcher/QuickSwitcher";
 import { UpdateBanner } from "@features/update/UpdateBanner";
@@ -38,6 +39,7 @@ export const AppShell = () => {
   usePresenceAutomation();
   useTaskbarBadge();
   useReminders();
+  useScheduledSender();
   useSwitcherShortcut();
   useAutostartDefault();
   useEffect(() => void initProviders(), []);

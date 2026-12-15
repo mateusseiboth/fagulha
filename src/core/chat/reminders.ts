@@ -7,9 +7,9 @@ export interface ReminderOption {
   dueAt(now: Date): number;
 }
 
-const inMinutes = (minutes: number) => (now: Date) => now.getTime() + minutes * MINUTE_MS;
+export const inMinutes = (minutes: number) => (now: Date) => now.getTime() + minutes * MINUTE_MS;
 
-const tomorrowAt = (hour: number) => (now: Date) =>
+export const tomorrowAt = (hour: number) => (now: Date) =>
   new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, hour, 0).getTime();
 
 export const REMINDER_OPTIONS: readonly ReminderOption[] = [

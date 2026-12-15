@@ -19,6 +19,7 @@ import { relaunch } from "@tauri-apps/plugin-process";
 import { check } from "@tauri-apps/plugin-updater";
 import { getVersion } from "@tauri-apps/api/app";
 import type { DownloadEvent } from "@core/update/updateProgress";
+import type { LinkPreview } from "@core/chat/linkPreview";
 const QUIT_EVENT = "fagulha://quit";
 const NOTIFICATION_CLICK_EVENT = "fagulha://notification-clicked";
 
@@ -153,6 +154,8 @@ export interface Platform {
   relaunch(): Promise<void>;
   /** Diagnóstico no `fagulha.log` do app (no navegador: console). */
   writeLog(tag: string, line: string): Promise<void>;
+  /** Título, descrição e imagem da página (buscados pelo Rust). No navegador: nenhuma. */
+  linkPreview(url: string): Promise<LinkPreview | undefined>;
 }
 
 const currentOs = desktopOsOf(navigator.userAgent);
@@ -249,6 +252,7 @@ const createTauriPlatform = (): Platform => ({
   },
   relaunch: () => relaunch(),
   writeLog: (tag, line) => invoke("write_log", { tag, line }),
+  linkPreview: (url) => invoke<LinkPreview>("link_preview", { url }),
 });
 
 /** No navegador a ociosidade é a da aba: serve para desenvolver a tela, não para produção. */
@@ -309,6 +313,7 @@ const createBrowserPlatform = (): Platform => {
     checkUpdate: async () => undefined,
     relaunch: async () => window.location.reload(),
     writeLog: async (tag, line) => console.info(`[${tag}] ${line}`),
+    linkPreview: async () => undefined,
   };
 };
 

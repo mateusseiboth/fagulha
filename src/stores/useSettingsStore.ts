@@ -20,6 +20,8 @@ interface SettingsStore {
   autostartConfigured: boolean;
   /** Palavras que a pessoa pôs no dicionário (minúsculas). */
   spellingWords: string[];
+  /** Cartão com título e imagem embaixo da mensagem com link. */
+  linkPreviews: boolean;
   settingsOpen: boolean;
   setVacation(vacation: VacationSettings): void;
   setAwayAfterSeconds(seconds: number): void;
@@ -27,6 +29,7 @@ interface SettingsStore {
   toggleGroup(group: string): void;
   markAutostartConfigured(): void;
   addSpellingWord(word: string): void;
+  toggleLinkPreviews(): void;
   openSettings(): void;
   closeSettings(): void;
 }
@@ -40,6 +43,7 @@ export const useSettingsStore = create<SettingsStore>()(
       collapsedGroups: {},
       autostartConfigured: false,
       spellingWords: [],
+      linkPreviews: true,
       settingsOpen: false,
       setVacation: (vacation) => set({ vacation }),
       setAwayAfterSeconds: (awayAfterSeconds) => set({ awayAfterSeconds }),
@@ -53,6 +57,7 @@ export const useSettingsStore = create<SettingsStore>()(
         set((s) => ({
           spellingWords: [...new Set([...s.spellingWords, word.toLocaleLowerCase("pt-BR")])],
         })),
+      toggleLinkPreviews: () => set((s) => ({ linkPreviews: !s.linkPreviews })),
       openSettings: () => set({ settingsOpen: true }),
       closeSettings: () => set({ settingsOpen: false }),
     }),
@@ -65,6 +70,7 @@ export const useSettingsStore = create<SettingsStore>()(
         collapsedGroups: s.collapsedGroups,
         autostartConfigured: s.autostartConfigured,
         spellingWords: s.spellingWords,
+        linkPreviews: s.linkPreviews,
       }),
     },
   ),

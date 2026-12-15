@@ -41,6 +41,13 @@ Mensageiro desktop (Windows e Linux) para o Openfire da empresa, compatível com
 - **Salvar mensagem** e **lembrete** (20 minutos, 1 hora, 3 horas ou amanhã às 9h), pelos três
   pontos. Ficam na aba **Salvas**; o lembrete toca como notificação, mesmo se venceu com o app
   fechado (toca ao abrir).
+- **Envio agendado**: o relógio ao lado do botão de enviar (1 hora, 3 horas, amanhã às 8h, segunda
+  às 8h ou data e hora à escolha). As agendadas ficam numa faixa em cima do campo, com enviar
+  agora, editar e cancelar. Guardadas neste computador, por conta: com o app fechado na hora, saem
+  quando ele abrir e conectar (20 s depois de conectar, para as salas já estarem de volta).
+- **Prévia de link**: título, descrição e imagem do primeiro link da mensagem, buscados pelo Rust
+  (`link_preview`, até 512 KB do HTML, 8 s). Link em código ou spoiler não ganha prévia. Desliga
+  em Configurações.
 - **Ctrl+J** em qualquer tela (inclusive WhatsApp e Telegram): digita parte do nome e vai direto
   para a conversa ou sala.
 - **Fixar conversa** no topo (botão direito na conversa), **rascunho por conversa** (o texto fica
@@ -129,10 +136,16 @@ bun run tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --bundle
   versão nova aparece um aviso no canto com "Atualizar e reiniciar"; em Configurações fica a versão
   atual e o botão "Procurar atualização". O instalador só é aceito com a assinatura da chave do
   projeto (`plugins.updater.pubkey`).
+- **Linux (rpm)**: o rpm do Fedora 45 recusa pacote sem assinatura GPG, e o updater roda
+  `rpm -U` puro. O `.rpm` sai assinado pela chave `src-tauri/rpm/fagulha-rpm.asc` (impressão digital
+  `5865A86FC277544E37AB7333B318B713E7DCC7A7`), e cada máquina importa a chave **uma vez**:
+  `sudo rpm --import http://192.0.2.8:44412/fagulha-rpm.asc`. Sem isso o app pede a senha e a
+  instalação falha ("does not verify").
 - **Servidor**: `update-server/` (Bun, Docker), em `/srv/fagulha-updates` na 192.0.2.8. Detalhes no
   [README dele](update-server/README.md).
 - **Secrets do repositório**: `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`,
-  `FAGULHA_UPDATE_UPLOAD_URL` (rota pública que chega no servidor) e `FAGULHA_UPDATE_UPLOAD_KEY`
+  `TAURI_SIGNING_RPM_KEY` e `TAURI_SIGNING_RPM_KEY_PASSPHRASE` (GPG do rpm, em
+  `~/.tauri/fagulha-rpm.key` e `.key.password`), `FAGULHA_UPDATE_UPLOAD_URL` (rota pública que chega no servidor) e `FAGULHA_UPDATE_UPLOAD_KEY`
   (o `UPLOAD_KEY` do `.env` do servidor).
 
 ## Servidor

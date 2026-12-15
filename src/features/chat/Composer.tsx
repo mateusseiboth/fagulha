@@ -1,4 +1,4 @@
-import { Code2, Loader2, Paperclip, SendHorizontal, Smile, Sparkles, X } from "lucide-react";
+import { Clock, Code2, Loader2, Paperclip, SendHorizontal, Smile, Sparkles, X } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   useCallback,
@@ -23,6 +23,7 @@ import { platform } from "@lib/platform";
 import { useChatStore } from "@stores/useChatStore";
 import { useAttachments, useComposerStore } from "@stores/useComposerStore";
 import { useDraft } from "@stores/useDraftStore";
+import { useScheduledStore, type ScheduledMessage } from "@stores/useScheduledStore";
 import { ExpressionPicker } from "@features/emoji/ExpressionPicker";
 import { AttachmentTray } from "@features/chat/AttachmentTray";
 import type { StoredSticker } from "@features/stickers/stickerLibrary";
@@ -32,6 +33,9 @@ import { useEffectiveEncryption } from "@features/chat/useEffectiveEncryption";
 import { useSendMessage } from "@features/chat/useSendMessage";
 import { SpellTextarea } from "@features/spelling/SpellTextarea";
 import { SlashMenu } from "@features/chat/SlashMenu";
+import { SchedulePanel } from "@features/chat/SchedulePanel";
+import { ScheduledBar } from "@features/chat/ScheduledBar";
+import { currentAccount } from "@features/chat/scheduledSender";
 import { useSlashMenu } from "@features/chat/useSlashMenu";
 import { displayNameOf } from "@features/xmpp/storeSink";
 import { getSession } from "@features/xmpp/xmppRuntime";
@@ -42,6 +46,24 @@ const EVENT_COMMANDS: Record<string, DinoEvent> = {
   "/party": "party",
   "/space": "space",
 };
+
+/** "/party" sozinho vira o efeito; o resto é texto (sem os espaços do fim). */
+const contentOf = (text: string): MessageContent => {
+  const event = EVENT_COMMANDS[text.trim().toLowerCase()];
+  return event ? { kind: "event", event } : { kind: "text", text: text.replace(/\s+$/, "") };
+};
+
+/** Agendada que volta para o campo de texto. Figurinha não é agendável: nada a devolver. */
+const TEXT_OF_CONTENT: {
+  [K in MessageContent["kind"]]: (content: Extract<MessageContent, { kind: K }>) => string;
+} = {
+  text: (content) => content.text,
+  event: (content) => `/${content.event}`,
+  sticker: () => "",
+};
+
+const textOfContent = (content: MessageContent) =>
+  (TEXT_OF_CONTENT[content.kind] as (c: MessageContent) => string)(content);
 
 const EFFECTS: Array<{ event: DinoEvent; label: string }> = [
   { event: "attention", label: "Chamar atenção" },
@@ -71,7 +93,7 @@ const STICKER_REFS: Record<StickerTransport, (sticker: StoredSticker) => Promise
   },
 };
 
-type Panel = "expressions" | "effects" | undefined;
+type Panel = "expressions" | "effects" | "schedule" | undefined;
 
 const useTypingNotifier = (conversationId: string, kind: ConversationKind) => {
   const pauseTimer = useRef<number | undefined>(undefined);
@@ -119,6 +141,8 @@ export const Composer = ({
   const { encrypted } = useEffectiveEncryption(conversationId, kind);
   const queryClient = useQueryClient();
   const slashMenu = useSlashMenu({ text, setText, textareaRef });
+  const schedule = useScheduledStore((s) => s.schedule);
+  const takeScheduled = useScheduledStore((s) => s.take);
 
   // Trocar de conversa remonta o Composer (key no ChatPane): o painel começa fechado e o texto
   // volta do rascunho daquela conversa.
@@ -156,15 +180,36 @@ export const Composer = ({
   };
 
   const submit = () => {
-    const trimmed = text.trim();
     sendAttachments();
-    if (!trimmed) return;
-    const event = EVENT_COMMANDS[trimmed.toLowerCase()];
-    sendContent(
-      event ? { kind: "event", event } : { kind: "text", text: text.replace(/\s+$/, "") },
-    );
+    if (!text.trim()) return;
+    sendContent(contentOf(text));
     setText("");
     typing.reset();
+  };
+
+  const scheduleAt = (dueAt: number) => {
+    setPanel(undefined);
+    if (!text.trim()) return;
+    schedule({
+      account: currentAccount(),
+      conversationId,
+      kind,
+      content: contentOf(text),
+      ...(replyTo ? { replyTo } : {}),
+      dueAt,
+    });
+    setText("");
+    setReplyTo(undefined);
+    typing.reset();
+  };
+
+  // O texto que já estava no campo não se perde: a agendada entra embaixo dele.
+  const editScheduled = (item: ScheduledMessage) => {
+    takeScheduled(item.id);
+    const back = textOfContent(item.content);
+    setText((current) => (current.trim() ? `${current}\n${back}` : back));
+    if (item.replyTo) setReplyTo(item.replyTo);
+    textareaRef.current?.focus();
   };
 
   const sendSticker = async (sticker: StoredSticker) => {
@@ -240,6 +285,8 @@ export const Composer = ({
           </IconButton>
         </div>
       ) : null}
+
+      <ScheduledBar conversationId={conversationId} onEdit={editScheduled} />
 
       <AttachmentTray conversationId={conversationId} />
 
@@ -331,6 +378,22 @@ export const Composer = ({
           wrapperClassName="flex-1"
           className="selectable max-h-60 min-h-9 resize-none bg-transparent px-2 py-2 text-[14.5px] leading-relaxed text-ink-100 placeholder:text-ink-500 outline-none"
         />
+
+        <div ref={panel === "schedule" ? panelRef : undefined} className="relative">
+          <IconButton
+            active={panel === "schedule"}
+            disabled={!text.trim()}
+            onClick={() => togglePanel("schedule")}
+            title="Agendar envio"
+          >
+            <Clock className="size-5" />
+          </IconButton>
+          {panel === "schedule" ? (
+            <div className="absolute right-0 bottom-12 z-30">
+              <SchedulePanel onSchedule={scheduleAt} />
+            </div>
+          ) : null}
+        </div>
 
         <button
           onClick={submit}

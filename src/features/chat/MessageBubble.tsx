@@ -18,6 +18,7 @@ import { FileCard } from "@features/transfer/FileCard";
 import { EditBox } from "@features/chat/EditBox";
 import { useEditMessage } from "@features/chat/useSendMessage";
 import { RichText } from "@features/chat/RichText";
+import { LinkPreviewCard } from "@features/chat/LinkPreviewCard";
 import { DeliveryTicks } from "@features/chat/DeliveryTicks";
 import { MessageMenu } from "@features/chat/MessageMenu";
 import { ReactionBar } from "@features/chat/ReactionBar";
@@ -35,7 +36,12 @@ const CONTENT_VIEWS: {
     message: ChatMessage,
   ) => React.ReactNode;
 } = {
-  text: (c) => <RichText text={c.text} flavor="markdown" />,
+  text: (c) => (
+    <>
+      <RichText text={c.text} flavor="markdown" />
+      <LinkPreviewCard text={c.text} />
+    </>
+  ),
   sticker: (c) => <StickerView sticker={c.sticker} />,
   event: (c) => <span className="italic opacity-80">{EVENT_LABEL[c.event]}</span>,
   file: (c, m) => <FileCard file={c} conversationId={m.conversationId} />,

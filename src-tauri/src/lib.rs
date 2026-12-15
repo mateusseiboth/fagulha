@@ -9,6 +9,7 @@ mod notifications;
 mod open_with;
 mod spelling;
 mod idle;
+mod link_preview;
 mod socks5;
 mod taskbar;
 mod transfers;
@@ -92,6 +93,7 @@ pub fn run() {
             file_access::copy_file,
             open_with::open_with,
             app_log::write_log,
+            link_preview::link_preview,
         ])
         .setup(|app| {
             tray::setup(app.handle())?;

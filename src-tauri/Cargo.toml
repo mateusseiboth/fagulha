@@ -33,6 +33,10 @@ tauri-plugin-autostart = "2"
 spellbook = "0.4"
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
+# Prévia de link: os mesmos que o plugin de atualização já traz (rustls com ring, sem crate nova).
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+regex = "1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = "5"
