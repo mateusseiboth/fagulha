@@ -50,6 +50,78 @@
   --animate-fade-in: fade-in 200ms ease-out;
 }
 
+/* Cor de destaque escolhida nas configurações (`@core/theme/accent`). Vale na raiz e em qualquer
+   elemento com `data-accent` (a amostra de cada cor na tela de configurações). O laranja é o do
+   `@theme`; o bloco dele só repõe o tom da amostra quando outra cor está escolhida. */
+[data-accent="orange"] {
+  --color-brand-500: #ff5a0a;
+}
+
+[data-accent="blue"] {
+  --color-brand-50: #eff6ff;
+  --color-brand-100: #dbeafe;
+  --color-brand-200: light-dark(#1e40af, #bfdbfe);
+  --color-brand-300: light-dark(#1d4ed8, #93c5fd);
+  --color-brand-400: #60a5fa;
+  --color-brand-500: #3b82f6;
+  --color-brand-600: #2563eb;
+  --color-brand-700: #1d4ed8;
+  --color-ember-400: light-dark(#0369a1, #38bdf8);
+  --color-ember-500: #0ea5e9;
+}
+
+[data-accent="teal"] {
+  --color-brand-50: #f0fdfa;
+  --color-brand-100: #ccfbf1;
+  --color-brand-200: light-dark(#115e59, #99f6e4);
+  --color-brand-300: light-dark(#0f766e, #5eead4);
+  --color-brand-400: #2dd4bf;
+  --color-brand-500: #0d9488;
+  --color-brand-600: #0f766e;
+  --color-brand-700: #115e59;
+  --color-ember-400: light-dark(#0e7490, #22d3ee);
+  --color-ember-500: #06b6d4;
+}
+
+[data-accent="green"] {
+  --color-brand-50: #ecfdf5;
+  --color-brand-100: #d1fae5;
+  --color-brand-200: light-dark(#065f46, #a7f3d0);
+  --color-brand-300: light-dark(#047857, #6ee7b7);
+  --color-brand-400: #10b981;
+  --color-brand-500: #059669;
+  --color-brand-600: #047857;
+  --color-brand-700: #065f46;
+  --color-ember-400: light-dark(#3f6212, #a3e635);
+  --color-ember-500: #84cc16;
+}
+
+[data-accent="purple"] {
+  --color-brand-50: #f5f3ff;
+  --color-brand-100: #ede9fe;
+  --color-brand-200: light-dark(#5b21b6, #ddd6fe);
+  --color-brand-300: light-dark(#6d28d9, #c4b5fd);
+  --color-brand-400: #a78bfa;
+  --color-brand-500: #8b5cf6;
+  --color-brand-600: #7c3aed;
+  --color-brand-700: #6d28d9;
+  --color-ember-400: light-dark(#a21caf, #e879f9);
+  --color-ember-500: #d946ef;
+}
+
+[data-accent="pink"] {
+  --color-brand-50: #fdf2f8;
+  --color-brand-100: #fce7f3;
+  --color-brand-200: light-dark(#9d174d, #fbcfe8);
+  --color-brand-300: light-dark(#be185d, #f9a8d4);
+  --color-brand-400: #f472b6;
+  --color-brand-500: #ec4899;
+  --color-brand-600: #db2777;
+  --color-brand-700: #be185d;
+  --color-ember-400: light-dark(#be123c, #fb7185);
+  --color-ember-500: #f43f5e;
+}
+
 @keyframes pop-in {
   from {
     opacity: 0;
@@ -122,7 +194,7 @@ body {
 .hljs-keyword,
 .hljs-selector-tag,
 .hljs-built_in {
-  color: light-dark(#ad3500, #ff9c5e);
+  color: var(--color-brand-300);
 }
 .hljs-string,
 .hljs-attr,

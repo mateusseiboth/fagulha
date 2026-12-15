@@ -2,6 +2,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { AUTO_AWAY_AFTER_SECONDS } from "@core/presence/presencePolicy";
+import { DEFAULT_ACCENT, type Accent } from "@core/theme/accent";
 import { DEFAULT_THEME, nextTheme, type Theme } from "@core/theme/theme";
 
 export interface VacationSettings {
@@ -14,6 +15,7 @@ interface SettingsStore {
   /** Tempo sem usar o computador até ficar ausente. `0`: nunca. */
   awayAfterSeconds: number;
   theme: Theme;
+  accent: Accent;
   /** Grupos fechados na aba Contatos. */
   collapsedGroups: Record<string, boolean>;
   /** Início automático já foi ligado uma vez (depois disso vale o que a pessoa escolher). */
@@ -26,6 +28,7 @@ interface SettingsStore {
   setVacation(vacation: VacationSettings): void;
   setAwayAfterSeconds(seconds: number): void;
   toggleTheme(): void;
+  setAccent(accent: Accent): void;
   toggleGroup(group: string): void;
   markAutostartConfigured(): void;
   addSpellingWord(word: string): void;
@@ -40,6 +43,7 @@ export const useSettingsStore = create<SettingsStore>()(
       vacation: { enabled: false, text: "" },
       awayAfterSeconds: AUTO_AWAY_AFTER_SECONDS,
       theme: DEFAULT_THEME,
+      accent: DEFAULT_ACCENT,
       collapsedGroups: {},
       autostartConfigured: false,
       spellingWords: [],
@@ -48,6 +52,7 @@ export const useSettingsStore = create<SettingsStore>()(
       setVacation: (vacation) => set({ vacation }),
       setAwayAfterSeconds: (awayAfterSeconds) => set({ awayAfterSeconds }),
       toggleTheme: () => set((s) => ({ theme: nextTheme(s.theme) })),
+      setAccent: (accent) => set({ accent }),
       toggleGroup: (group) =>
         set((s) => ({
           collapsedGroups: { ...s.collapsedGroups, [group]: !s.collapsedGroups[group] },
@@ -67,6 +72,7 @@ export const useSettingsStore = create<SettingsStore>()(
         vacation: s.vacation,
         awayAfterSeconds: s.awayAfterSeconds,
         theme: s.theme,
+        accent: s.accent,
         collapsedGroups: s.collapsedGroups,
         autostartConfigured: s.autostartConfigured,
         spellingWords: s.spellingWords,

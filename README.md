@@ -76,6 +76,8 @@ Mensageiro desktop (Windows e Linux) para o Openfire da empresa, compatível com
   app minimizado.
 - **Tema claro e escuro** pelo botão de sol/lua na barra lateral. Cada cor é um par no
   `src/index.css` (`light-dark(claro, escuro)`), com contraste conferido em teste.
+- **Cor de destaque** nas Configurações: laranja (padrão), azul, turquesa, verde, roxo ou rosa. A
+  escolha vira `data-accent` na raiz e o `index.css` troca as variáveis `brand` e `ember`.
 - Bandeja do sistema: fechar a janela não desconecta.
 - **Windows**: a notificação mostra só quem enviou, sem o texto. O ícone da barra de tarefas mostra
   o número de não lidas e pisca até a janela ser aberta; fechada para a bandeja, ela volta

@@ -1,4 +1,16 @@
-import { Camera, Clock, Download, KeyRound, Link2, Loader2, Palmtree, Power } from "lucide-react";
+import {
+  Camera,
+  Check,
+  Clock,
+  Download,
+  KeyRound,
+  Link2,
+  Loader2,
+  Palette,
+  Palmtree,
+  Power,
+} from "lucide-react";
+import { ACCENT_LABELS, ACCENTS } from "@core/theme/accent";
 import { AUTO_AWAY_OPTIONS } from "@core/presence/presencePolicy";
 import { useRef, useState } from "react";
 import { Avatar } from "@components/ui/Avatar";
@@ -210,6 +222,34 @@ const LinkPreviewSection = () => {
   );
 };
 
+const AccentSection = () => {
+  const accent = useSettingsStore((s) => s.accent);
+  const setAccent = useSettingsStore((s) => s.setAccent);
+  return (
+    <Section icon={<Palette className="size-4" />} title="Cor de destaque">
+      <div className="flex flex-wrap gap-3" role="radiogroup" aria-label="Cor de destaque">
+        {ACCENTS.map((id) => (
+          <button
+            key={id}
+            role="radio"
+            aria-checked={accent === id}
+            aria-label={ACCENT_LABELS[id]}
+            title={ACCENT_LABELS[id]}
+            data-accent={id}
+            onClick={() => setAccent(id)}
+            className={cn(
+              "grid size-9 place-items-center rounded-full bg-brand-500 text-white transition-transform hover:scale-110",
+              accent === id && "ring-2 ring-ink-100 ring-offset-2 ring-offset-ink-900",
+            )}
+          >
+            {accent === id ? <Check className="size-4" /> : null}
+          </button>
+        ))}
+      </div>
+    </Section>
+  );
+};
+
 type UpdateCheck = ReturnType<typeof useAvailableUpdate>;
 type UpdateStatus = "checking" | "error" | "available" | "latest" | "idle";
 
@@ -320,6 +360,7 @@ export const SettingsDialog = () => {
     <Dialog open={open} onClose={close} title="Configurações">
       <div className="flex flex-col gap-4">
         <ProfileSection />
+        <AccentSection />
         <AwaySection />
         <VacationSection />
         <StartupSection />
