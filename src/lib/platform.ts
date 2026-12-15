@@ -230,7 +230,11 @@ const createTauriPlatform = (): Platform => ({
     });
     return () => void stop.then((unlisten) => unlisten());
   },
-  openUrl: (url) => openUrl(url),
+  // Recusa do escopo (capabilities) ou falha do sistema vão para o log: antes o clique sumia calado.
+  openUrl: (url) =>
+    openUrl(url).catch((error: unknown) =>
+      invoke("write_log", { tag: "LINK", line: `não abriu ${url}: ${String(error)}` }),
+    ),
   saveAs: async (path, name) => {
     const to = await save({ defaultPath: name });
     if (!to) return false;
