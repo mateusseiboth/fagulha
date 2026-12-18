@@ -280,3 +280,18 @@ func listChannelMembers(ctx context.Context, call peerCall) ([]memberRef, []tg.U
 	}
 	return refs, page.Users, nil
 }
+
+var archiveFolders = map[bool]int{false: mainFolderID, true: archiveFolderID}
+
+// Archive moves the chat between the main list and the archive folder of the account.
+func (c *gotdClient) Archive(ctx context.Context, target domain.Chat, archived bool) error {
+	call, err := c.preparePeer(ctx, target.ID)
+	if err != nil {
+		return err
+	}
+	peers := []tg.InputFolderPeer{{Peer: call.input, FolderID: archiveFolders[archived]}}
+	if _, err := call.api.FoldersEditPeerFolders(ctx, peers); err != nil {
+		return fmt.Errorf("erro ao arquivar %s no Telegram: %w", target.ID, err)
+	}
+	return nil
+}

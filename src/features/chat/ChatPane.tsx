@@ -17,16 +17,36 @@ import { GalleryPanel } from "@features/gallery/GalleryPanel";
 import { ConversationSearch } from "@features/search/ConversationSearch";
 import { useSearchShortcut } from "@features/search/useSearchShortcut";
 import { useUiStore } from "@stores/useUiStore";
+import { useEscapeToClose } from "@hooks/useEscapeToClose";
 
 const EmptyChat = () => (
   <div className="flex flex-1 flex-col items-center justify-center gap-4 text-center">
     <Logo className="size-24 opacity-90 drop-shadow-[0_12px_40px_rgba(255,90,10,0.25)]" />
     <div>
-      <p className="text-lg font-semibold">Bem-vindo ao Fagulha</p>
-      <p className="text-sm text-ink-400">Escolha uma conversa ou um contato para começar.</p>
+      <p className="text-lg font-semibold">Selecione uma conversa</p>
+      <p className="text-sm text-ink-400">Ou escolha um contato para começar a conversar.</p>
     </div>
   </div>
 );
+
+/** Esc fecha uma coisa por vez, como no WhatsApp Web: resposta, busca, galeria e, por fim, a conversa. */
+const ESCAPE_STEPS: { when: () => boolean; run: () => void }[] = [
+  {
+    when: () => !!useChatStore.getState().replyTo,
+    run: () => useChatStore.getState().setReplyTo(undefined),
+  },
+  {
+    when: () => useUiStore.getState().searchOpen,
+    run: () => useUiStore.getState().setSearchOpen(false),
+  },
+  {
+    when: () => useUiStore.getState().galleryOpen,
+    run: () => useUiStore.getState().toggleGallery(),
+  },
+  { when: () => true, run: () => useChatStore.getState().closeConversation() },
+];
+
+const closeOneStep = () => ESCAPE_STEPS.find((step) => step.when())?.run();
 
 /** Mensagens que ficam na memória de uma conversa que saiu da tela. */
 const KEEP_WHEN_HIDDEN = 80;
@@ -115,6 +135,7 @@ export const ChatPane = () => {
   useFileHistory(activeId);
   useTrimOnLeave(activeId);
   useSearchShortcut();
+  useEscapeToClose(closeOneStep);
   const searchOpen = useUiStore((s) => s.searchOpen);
   const galleryOpen = useUiStore((s) => s.galleryOpen);
   const selecting = useSelecting(activeId ?? "");

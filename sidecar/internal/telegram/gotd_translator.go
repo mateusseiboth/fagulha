@@ -444,8 +444,11 @@ func documentKindOf(attributes []tg.DocumentAttributeClass) domain.MediaKind {
 	return domain.MediaKindDocument
 }
 
-// archiveFolderID is the folder of archived chats on Telegram.
-const archiveFolderID = 1
+// archiveFolderID is the folder of archived chats on Telegram; mainFolderID is the main chat list.
+const (
+	mainFolderID    = 0
+	archiveFolderID = 1
+)
 
 // foreverMuteAfter: Telegram mutes "forever" with a date decades ahead (usually 2^31-1).
 const foreverMuteAfter = 10 * 365 * 24 * time.Hour

@@ -157,7 +157,7 @@ const boot = async (): Promise<void> => {
   sidecar.onEvent(onEvent);
   store().setAvailable(true);
   // Sidecar novo começa ausente: repete a presença antes de conectar.
-  announcedAvailability = undefined;
+  announcedAvailability = {};
   await announceAvailability();
   await Promise.all(
     allowedProviders().map((p) =>
@@ -237,12 +237,30 @@ export const sendProviderMessage = async (
 export const markProviderRead = (provider: ExternalProvider, chatId: string, messageId: string) =>
   call(provider, "messages.markRead", { chatId, messageId }).catch(() => undefined);
 
-// ── Mídia, fotos e envio de arquivo ─────────────────────────────────────────────
-
 const updateChat = (provider: ExternalProvider, chatId: string, patch: Partial<SidecarChat>) => {
   const chat = store().data[provider].chats[chatId];
   if (chat) store().setChats(provider, [{ ...chat, ...patch }]);
 };
+
+/**
+ * Arquiva ou desarquiva na conta (o celular acompanha). A lista muda na hora e volta se a rede
+ * recusar (a conversa reaparecer é o aviso). Mensagem nova desarquiva pela própria rede, que avisa o sidecar.
+ */
+export const archiveProviderChat = async (
+  provider: ExternalProvider,
+  chatId: string,
+  archived: boolean,
+) => {
+  const before = !!store().data[provider].chats[chatId]?.archived;
+  updateChat(provider, chatId, { archived });
+  if (archived && store().activeChat[provider] === chatId) store().openChat(provider, undefined);
+  await call(provider, "chats.archive", { chatId, archived }).catch((error: unknown) => {
+    updateChat(provider, chatId, { archived: before });
+    console.error("[ARQUIVAR]", error);
+  });
+};
+
+// ── Mídia, fotos e envio de arquivo ─────────────────────────────────────────────
 
 const avatarRequested = new Set<string>();
 
@@ -342,22 +360,27 @@ export const sendProviderBytes = async (
 /** Recursos da segunda leva: se o sidecar ainda não tiver o método, a tela segue sem quebrar. */
 const optional = <T>(promise: Promise<T>) => promise.catch(() => undefined);
 
-/** Minha presença no WhatsApp e no Telegram: online só quando estou disponível no Fagulha. */
-let wantedAvailability = false;
-let announcedAvailability: boolean | undefined;
+/**
+ * Minha presença em cada rede (`isOnlineOnProvider`): disponível no Fagulha e com a tela dela
+ * aberta. Cada rede anuncia só quando muda.
+ */
+let wantedAvailability: Record<ExternalProvider, boolean> = { whatsapp: false, telegram: false };
+let announcedAvailability: Partial<Record<ExternalProvider, boolean>> = {};
 
-const announceAvailability = async () => {
-  if (!getSidecar() || announcedAvailability === wantedAvailability) return;
-  announcedAvailability = wantedAvailability;
-  await Promise.all(
-    allowedProviders().map((provider) =>
-      optional(call(provider, "presence.set", { available: wantedAvailability })),
-    ),
-  );
+const announceOne = async (provider: ExternalProvider) => {
+  const available = wantedAvailability[provider];
+  if (announcedAvailability[provider] === available) return;
+  announcedAvailability = { ...announcedAvailability, [provider]: available };
+  await optional(call(provider, "presence.set", { available }));
 };
 
-export const setProviderAvailability = (available: boolean) => {
-  wantedAvailability = available;
+const announceAvailability = async () => {
+  if (!getSidecar()) return;
+  await Promise.all(allowedProviders().map(announceOne));
+};
+
+export const setProviderAvailability = (isAvailable: (provider: ExternalProvider) => boolean) => {
+  wantedAvailability = { whatsapp: isAvailable("whatsapp"), telegram: isAvailable("telegram") };
   return announceAvailability();
 };
 

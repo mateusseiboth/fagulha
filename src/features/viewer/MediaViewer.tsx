@@ -15,6 +15,7 @@ import { platform } from "@lib/platform";
 import { useViewerStore, type ViewerItem } from "@stores/useViewerStore";
 import { TextViewer } from "@features/viewer/TextViewer";
 import { ZoomableImage } from "@features/viewer/ZoomableImage";
+import { useEscapeLayer } from "@hooks/escapeLayers";
 
 // pdf.js pesa: só carrega quando alguém abre um PDF.
 const PdfViewer = lazy(() =>
@@ -93,6 +94,7 @@ export const MediaViewer = () => {
   const close = useViewerStore((s) => s.close);
   const move = useViewerStore((s) => s.move);
   const item = items[index];
+  useEscapeLayer(!!item);
 
   useEffect(() => {
     if (!item) return;

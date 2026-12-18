@@ -52,7 +52,9 @@ export const ConversationSearch = ({
         }}
         onKeyDown={(e) => {
           if (e.key === "Enter") step(e.shiftKey ? -1 : 1);
-          if (e.key === "Escape") close(false);
+          if (e.key !== "Escape") return;
+          e.preventDefault();
+          close(false);
         }}
         placeholder="Buscar nesta conversa"
         className="selectable h-8 flex-1 bg-transparent text-sm outline-none placeholder:text-ink-500"

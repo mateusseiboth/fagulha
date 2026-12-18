@@ -33,6 +33,12 @@ import {
   type RetractionsState,
 } from "@core/chat/messageReactions";
 import { applyMarker, type MarkerState } from "@core/chat/messageStatus";
+import {
+  archiveConversation,
+  releaseArchived,
+  unarchiveConversation,
+  type ArchivedState,
+} from "@core/chat/conversationArchive";
 import type { RoomBookmark } from "@core/xmpp/stanzas/muc";
 import type { ContactShow, IncomingPresence } from "@core/xmpp/stanzas/presence";
 import { isWindowFocused } from "@lib/windowFocus";
@@ -61,6 +67,8 @@ interface ChatStore extends ConversationState {
   retractions: RetractionsState;
   /** Conversas fixadas no topo da lista. */
   pinned: Record<string, boolean>;
+  /** Conversas arquivadas: fora da lista até chegar mensagem nova. */
+  archived: ArchivedState;
 
   addMessages(messages: ChatMessage[], options?: { fromHistory?: boolean }): void;
   openConversation(id: string, kind: ConversationKind): void;
@@ -85,6 +93,9 @@ interface ChatStore extends ConversationState {
   applyReaction(reaction: ReactionEvent): void;
   applyRetraction(retraction: RetractionEvent): void;
   togglePin(conversationId: string): void;
+  /** Arquiva: sai da lista, fica lida, perde o fixar e fecha se estiver aberta. */
+  archive(conversationId: string): void;
+  unarchive(conversationId: string): void;
   clientsOf(jid: string): ClientFamily[];
   lockOf(conversationId: string): LockSetting;
   reset(): void;
@@ -144,14 +155,16 @@ export const useChatStore = create<ChatStore>()(
       lastKnownClients: {},
       locks: {},
       pinned: {},
+      archived: {},
 
       addMessages: (messages, options) => {
-        set((s) =>
-          insertMessages(s, messages, {
+        set((s) => ({
+          ...insertMessages(s, messages, {
             activeId: isWindowFocused() ? s.activeId : undefined,
             ...(options?.fromHistory ? { fromHistory: true } : {}),
           }),
-        );
+          archived: releaseArchived(s.archived, messages),
+        }));
         messagesListeners.forEach((listener) => listener(messages));
       },
       openConversation: (id, kind) =>
@@ -159,6 +172,7 @@ export const useChatStore = create<ChatStore>()(
           ...markConversationRead(ensureConversation(s, id, kind), id),
           activeId: id,
           replyTo: undefined,
+          archived: unarchiveConversation(s.archived, id),
         })),
       closeConversation: () => set({ activeId: undefined, replyTo: undefined }),
       markRead: (id) => set((s) => (s.conversations[id]?.unread ? markConversationRead(s, id) : s)),
@@ -194,6 +208,20 @@ export const useChatStore = create<ChatStore>()(
           const { [conversationId]: wasPinned, ...others } = s.pinned;
           return { pinned: wasPinned ? others : { ...others, [conversationId]: true } };
         }),
+      archive: (conversationId) =>
+        set((s) => {
+          const { [conversationId]: _unpinned, ...pinned } = s.pinned;
+          const last = s.conversations[conversationId]?.lastTimestamp ?? 0;
+          const closing = s.activeId === conversationId;
+          return {
+            ...markConversationRead(s, conversationId),
+            pinned,
+            archived: archiveConversation(s.archived, conversationId, Math.max(Date.now(), last)),
+            ...(closing ? { activeId: undefined, replyTo: undefined } : {}),
+          };
+        }),
+      unarchive: (conversationId) =>
+        set((s) => ({ archived: unarchiveConversation(s.archived, conversationId) })),
       lockOf: (conversationId) => get().locks[conversationId] ?? "auto",
       reset: () => set(EMPTY),
     }),
@@ -209,6 +237,7 @@ export const useChatStore = create<ChatStore>()(
         reactions: s.reactions,
         retractions: s.retractions,
         pinned: s.pinned,
+        archived: s.archived,
       }),
     },
   ),

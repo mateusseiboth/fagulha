@@ -48,7 +48,10 @@ export const EditBox = ({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === "Escape") return onClose();
+    if (event.key === "Escape") {
+      event.preventDefault();
+      return onClose();
+    }
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
     event.preventDefault();
     void save();

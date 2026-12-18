@@ -37,6 +37,13 @@ const AVAILABLE_SHOWS = new Set<PresenceShow>(["online", "chat"]);
 export const isAvailableOnProviders = (presence: ResolvedPresence) =>
   AVAILABLE_SHOWS.has(presence.show);
 
+/**
+ * Como o WhatsApp Web: online numa rede só com a tela dela aberta e a janela do Fagulha em foco.
+ * Estar no chat da empresa (ou com a janela atrás de outra) não mostra online lá.
+ */
+export const isOnlineOnProvider = (presence: ResolvedPresence, onScreen: boolean) =>
+  onScreen && isAvailableOnProviders(presence);
+
 const withStatus = (status?: string) => (status ? { status } : {});
 
 export const resolvePresence = ({

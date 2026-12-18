@@ -118,6 +118,10 @@ func (u *unconfiguredClient) ListMembers(context.Context, string) ([]domain.Memb
 	return nil, missingConfiguration()
 }
 
+func (u *unconfiguredClient) Archive(context.Context, domain.Chat, bool) error {
+	return missingConfiguration()
+}
+
 func (u *unconfiguredClient) ListStickers(context.Context) ([]domain.StickerItem, error) {
 	return nil, missingConfiguration()
 }

@@ -320,6 +320,7 @@ func (c *whatsmeowClient) buildEventHandlers() map[reflect.Type]func(any) {
 	bind(handlers, c.onPresence)
 	bind(handlers, c.onMute)
 	bind(handlers, c.onArchive)
+	bind(handlers, c.onUnarchiveChatsSetting)
 	bind(handlers, c.onMarkChatAsRead)
 	bind(handlers, c.onAppState)
 	bind(handlers, func(*events.PushNameSetting) { go c.announcePresence() })
@@ -375,6 +376,7 @@ func (c *whatsmeowClient) onMessage(evt *events.Message) {
 	}
 	info := c.currentNames().resolveChat(c.lifetime, evt.Info.Chat, titleHintOf(evt.Info))
 	c.currentListener().OnMessage(info, msg)
+	c.unarchiveOnArrival(msg)
 	c.notifyStickerUsed(msg.Media)
 }
 

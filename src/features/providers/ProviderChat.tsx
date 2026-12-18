@@ -1,5 +1,6 @@
 import {
   Archive,
+  ArchiveRestore,
   ArrowLeft,
   BellOff,
   Check,
@@ -13,11 +14,12 @@ import {
 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { pickReadTarget } from "@core/sidecar/readTarget";
 import { collectProviderLinks, searchProviderMessages } from "@core/sidecar/providerMedia";
 import { isMuted } from "@core/sidecar/providerReducer";
 import { formatListTime, formatMessageTime } from "@core/chat/preview";
+import type { CopiedMessage } from "@core/chat/copiedMessages";
 import type {
   ExternalProvider,
   MediaKind,
@@ -25,7 +27,10 @@ import type {
   SidecarMessage,
 } from "@core/sidecar/sidecarTypes";
 import { IconButton } from "@components/ui/Button";
+import { ContextMenu } from "@components/ui/ContextMenu";
 import { cn } from "@lib/cn";
+import { copyIdProps, useCopyWithSender } from "@hooks/useCopyWithSender";
+import { useEscapeToClose } from "@hooks/useEscapeToClose";
 import { platform } from "@lib/platform";
 import { useComposerStore } from "@stores/useComposerStore";
 import { useProviderStore } from "@stores/useProviderStore";
@@ -35,6 +40,7 @@ import { composerKey } from "@features/providers/composerKey";
 import { ProviderComposer } from "@features/providers/ProviderComposer";
 import { ProviderMedia } from "@features/providers/ProviderMedia";
 import {
+  archiveProviderChat,
   logoutProvider,
   markProviderRead,
   subscribePresence,
@@ -66,6 +72,17 @@ const previewOf = (m?: SidecarMessage) =>
   m?.text ?? m?.media?.caption ?? (m?.media ? MEDIA_LABEL[m.media.kind] : "");
 
 const titleOf = (chat: SidecarChat) => chat.title || "Sem nome";
+
+/** Mensagem como ela vai para a área de transferência quando a cópia passa por várias. */
+const toCopiedMessage = (
+  message: SidecarMessage,
+  chat: SidecarChat,
+  myName: string,
+): CopiedMessage => ({
+  timestamp: message.timestamp,
+  sender: message.fromMe ? myName : message.senderName || titleOf(chat),
+  text: message.deleted ? "Mensagem apagada" : previewOf(message),
+});
 
 /** "digitando…", "online" ou "visto por último…": refaz a conta a cada 5 s (o digitando expira). */
 const useContactStatus = (provider: ExternalProvider, chat: SidecarChat) => {
@@ -105,57 +122,87 @@ const groupReactions = (message: SidecarMessage) =>
 
 // ── Lista lateral ────────────────────────────────────────────────────────────────
 
+/** Botão direito na conversa: arquivar ou desarquivar na conta. */
+const useArchiveMenu = (provider: ExternalProvider, chat: SidecarChat) => {
+  const [position, setPosition] = useState<{ x: number; y: number }>();
+  const close = useCallback(() => setPosition(undefined), []);
+  const open = (event: MouseEvent) => {
+    event.preventDefault();
+    setPosition({ x: event.clientX, y: event.clientY });
+  };
+  const archived = !!chat.archived;
+  const menu = position ? (
+    <ContextMenu
+      position={position}
+      onClose={close}
+      items={[
+        {
+          label: archived ? "Desarquivar" : "Arquivar",
+          icon: archived ? <ArchiveRestore className="size-4" /> : <Archive className="size-4" />,
+          onSelect: () => void archiveProviderChat(provider, chat.id, !archived),
+        },
+      ]}
+    />
+  ) : null;
+  return { open, menu };
+};
+
 const ChatItem = ({ provider, chat }: { provider: ExternalProvider; chat: SidecarChat }) => {
   const active = useProviderStore((s) => s.activeChat[provider] === chat.id);
   const status = useContactStatus(provider, chat);
   const open = useProviderStore((s) => s.openChat);
+  const archiveMenu = useArchiveMenu(provider, chat);
   return (
-    <button
-      onClick={() => open(provider, chat.id)}
-      className={cn(
-        "flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors hover:bg-ink-800",
-        active && "bg-gradient-to-r from-brand-500/15 to-transparent",
-      )}
-    >
-      <ProviderAvatar provider={provider} chat={chat} />
-      <div className="min-w-0 flex-1">
-        <div className="flex items-baseline justify-between gap-2">
-          <p className={cn("truncate text-sm font-medium", chat.unread > 0 && "text-ink-50")}>
-            {titleOf(chat)}
-          </p>
-          {chat.lastMessage ? (
-            <span className="shrink-0 text-[11px] text-ink-500">
-              {formatListTime(chat.lastMessage.timestamp)}
-            </span>
-          ) : null}
-        </div>
-        <div className="flex items-center gap-2">
-          <p
-            className={cn(
-              "flex-1 truncate text-xs text-ink-400",
-              status?.endsWith("…") && "text-brand-300",
-            )}
-          >
-            {status?.endsWith("…")
-              ? status
-              : `${chat.lastMessage?.fromMe ? "Você: " : ""}${previewOf(chat.lastMessage)}`}
-          </p>
-          {isMuted(chat) ? (
-            <BellOff className="size-3.5 shrink-0 text-ink-500" aria-label="Silenciada" />
-          ) : null}
-          {chat.unread > 0 ? (
-            <span
+    <>
+      <button
+        onClick={() => open(provider, chat.id)}
+        onContextMenu={archiveMenu.open}
+        className={cn(
+          "flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors hover:bg-ink-800",
+          active && "bg-gradient-to-r from-brand-500/15 to-transparent",
+        )}
+      >
+        <ProviderAvatar provider={provider} chat={chat} />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-baseline justify-between gap-2">
+            <p className={cn("truncate text-sm font-medium", chat.unread > 0 && "text-ink-50")}>
+              {titleOf(chat)}
+            </p>
+            {chat.lastMessage ? (
+              <span className="shrink-0 text-[11px] text-ink-500">
+                {formatListTime(chat.lastMessage.timestamp)}
+              </span>
+            ) : null}
+          </div>
+          <div className="flex items-center gap-2">
+            <p
               className={cn(
-                "min-w-5 rounded-full px-1.5 text-center text-[11px] leading-5 font-semibold",
-                isMuted(chat) ? "bg-ink-700 text-ink-300" : "bg-brand-500 text-white",
+                "flex-1 truncate text-xs text-ink-400",
+                status?.endsWith("…") && "text-brand-300",
               )}
             >
-              {chat.unread > 999 ? "999+" : chat.unread}
-            </span>
-          ) : null}
+              {status?.endsWith("…")
+                ? status
+                : `${chat.lastMessage?.fromMe ? "Você: " : ""}${previewOf(chat.lastMessage)}`}
+            </p>
+            {isMuted(chat) ? (
+              <BellOff className="size-3.5 shrink-0 text-ink-500" aria-label="Silenciada" />
+            ) : null}
+            {chat.unread > 0 ? (
+              <span
+                className={cn(
+                  "min-w-5 rounded-full px-1.5 text-center text-[11px] leading-5 font-semibold",
+                  isMuted(chat) ? "bg-ink-700 text-ink-300" : "bg-brand-500 text-white",
+                )}
+              >
+                {chat.unread > 999 ? "999+" : chat.unread}
+              </span>
+            ) : null}
+          </div>
         </div>
-      </div>
-    </button>
+      </button>
+      {archiveMenu.menu}
+    </>
   );
 };
 
@@ -285,6 +332,7 @@ const Bubble = ({
   return (
     <div
       id={`pm-${message.id}`}
+      {...copyIdProps(message.id)}
       className={cn(
         "group flex items-end gap-2 px-6 py-0.5",
         message.fromMe ? "flex-row-reverse" : "flex-row",
@@ -514,9 +562,12 @@ const SearchBar = ({
           setTerm(e.target.value);
           setPosition(0);
         }}
-        onKeyDown={(e) =>
-          e.key === "Enter" && results.length > 0 && setPosition((p) => (p + 1) % results.length)
-        }
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && results.length > 0) setPosition((p) => (p + 1) % results.length);
+          if (e.key !== "Escape") return;
+          e.preventDefault();
+          onClose();
+        }}
         placeholder="Buscar nesta conversa"
         className="selectable h-8 flex-1 bg-transparent text-sm outline-none placeholder:text-ink-500"
       />
@@ -544,7 +595,30 @@ const Conversation = ({ provider, chat }: { provider: ExternalProvider; chat: Si
   const stickToBottom = useRef(true);
   const last = messages.at(-1);
   const group = chat.kind !== "direct";
+  const myName = useProviderStore((s) => s.data[provider].status.account?.name ?? "Você");
   const status = useContactStatus(provider, chat);
+
+  // Esc fecha uma coisa por vez, como no WhatsApp Web: resposta, busca, galeria e, por fim, a conversa.
+  const closeOneStep = useCallback(() => {
+    const steps = [
+      { when: !!replyTo, run: () => setReplyTo(undefined) },
+      { when: searchOpen, run: () => setSearchOpen(false) },
+      { when: galleryOpen, run: () => setGalleryOpen(false) },
+      { when: true, run: () => useProviderStore.getState().openChat(provider, undefined) },
+    ];
+    steps.find((step) => step.when)?.run();
+  }, [replyTo, searchOpen, galleryOpen, provider]);
+  useEscapeToClose(closeOneStep);
+
+  const onCopy = useCopyWithSender(
+    useCallback(
+      (id: string) => {
+        const message = messages.find((m) => m.id === id);
+        return message ? toCopiedMessage(message, chat, myName) : undefined;
+      },
+      [messages, chat, myName],
+    ),
+  );
 
   useEffect(() => void subscribePresence(provider, chat.id), [provider, chat.id]);
 
@@ -638,7 +712,12 @@ const Conversation = ({ provider, chat }: { provider: ExternalProvider; chat: Si
             onClose={() => setSearchOpen(false)}
           />
         ) : null}
-        <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto py-4">
+        <div
+          ref={scrollRef}
+          onScroll={onScroll}
+          onCopy={onCopy}
+          className="min-h-0 flex-1 overflow-y-auto py-4"
+        >
           {history.isFetchingNextPage ? (
             <p className="py-2 text-center text-xs text-ink-500">Buscando mensagens antigas</p>
           ) : null}
@@ -682,7 +761,7 @@ export const ProviderChat = ({ provider }: { provider: ExternalProvider }) => {
         <Conversation key={chat.id} provider={provider} chat={chat} />
       ) : (
         <div className="flex flex-1 items-center justify-center text-sm text-ink-500">
-          Escolha uma conversa do {PROVIDER_NAME[provider]}.
+          Selecione uma conversa do {PROVIDER_NAME[provider]}.
         </div>
       )}
     </>

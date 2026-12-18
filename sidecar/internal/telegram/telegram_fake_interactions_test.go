@@ -36,6 +36,8 @@ func (f *fakeClient) Forward(context.Context, domain.Message, string) (chat.Sent
 
 func (f *fakeClient) ListMembers(context.Context, string) ([]domain.Member, error) { return nil, nil }
 
+func (f *fakeClient) Archive(context.Context, domain.Chat, bool) error { return nil }
+
 func (f *fakeClient) ListStickers(context.Context) ([]domain.StickerItem, error) { return nil, nil }
 
 func (f *fakeClient) DownloadSticker(context.Context, string, io.Writer) (domain.StickerItem, error) {

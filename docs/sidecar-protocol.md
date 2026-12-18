@@ -267,3 +267,15 @@ interface Chat {
 
 - Mudou na conta (inclusive pelo celular): emite `<p>.chat` com o valor novo.
 - `mutedUntil` no passado vale como não silenciada.
+
+| Método              | Params                 | Result                                                 |
+| ------------------- | ---------------------- | ------------------------------------------------------ |
+| `<p>.chats.archive` | `{ chatId, archived }` | `{}` arquiva (`true`) ou desarquiva (`false`) na conta |
+
+- Exige `connected` e conversa no histórico (`not_found` fora dele). Muda primeiro na conta
+  (WhatsApp: patch `archive` do app state apontando a última mensagem conhecida, pelo JID do
+  telefone; Telegram: `folders.editPeerFolders` pasta 1 ou 0) e depois grava local e emite
+  `<p>.chat`.
+- WhatsApp: mensagem nova recebida em conversa arquivada desarquiva aqui (emite `<p>.chat`), salvo com
+  "Manter conversas arquivadas" ligado na conta. Telegram: o servidor desarquiva e manda
+  `updateFolderPeers`.

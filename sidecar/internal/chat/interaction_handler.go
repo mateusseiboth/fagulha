@@ -29,6 +29,9 @@ type Interactor interface {
 	Edit(ctx context.Context, msg domain.Message, text string) error
 	Forward(ctx context.Context, msg domain.Message, toChatID string) (SentMessage, error)
 	ListMembers(ctx context.Context, chatID string) ([]domain.Member, error)
+	// Archive moves a chat of the history to the archive of the account, or back; target carries the
+	// last message, which WhatsApp asks for.
+	Archive(ctx context.Context, target domain.Chat, archived bool) error
 }
 
 // InteractionConfig binds the shared handlers to one provider. AccountID names my reactions.
@@ -71,6 +74,17 @@ type editParams struct {
 	Text      string `json:"text"`
 }
 
+type archiveParams struct {
+	ChatID   string `json:"chatId"`
+	Archived bool   `json:"archived"`
+}
+
+// archiveFailures is the screen message when the account refuses to archive or unarchive.
+var archiveFailures = map[bool]string{
+	true:  "Conversa não arquivada. Tente de novo.",
+	false: "Conversa não desarquivada. Tente de novo.",
+}
+
 type forwardParams struct {
 	FromChatID string `json:"fromChatId"`
 	MessageID  string `json:"messageId"`
@@ -101,6 +115,7 @@ func NewInteractionHandlers(cfg InteractionConfig) provider.HandlerMap {
 		"messages.edit":      h.handleEdit,
 		"messages.forward":   h.handleForward,
 		"chat.members":       h.handleMembers,
+		"chats.archive":      h.handleArchive,
 	}
 }
 
@@ -309,6 +324,29 @@ func (h *interactionHandler) handleMembers(ctx context.Context, raw json.RawMess
 		return nil, provider.Fail("Não foi possível ler os participantes. Tente de novo.", err)
 	}
 	return members, nil
+}
+
+// handleArchive changes the account first and only then the local history, which tells the UI.
+func (h *interactionHandler) handleArchive(ctx context.Context, raw json.RawMessage) (any, error) {
+	params, err := protocol.DecodeParams[archiveParams](raw)
+	if err != nil {
+		return nil, err
+	}
+	if err := h.RequireConnected(); err != nil {
+		return nil, err
+	}
+	if params.ChatID == "" {
+		return nil, protocol.NewError(protocol.CodeInvalidRequest, "Escolha a conversa.")
+	}
+	target, err := h.Service.FindChat(ctx, params.ChatID)
+	if err != nil {
+		return nil, err
+	}
+	if err := h.Interactor.Archive(ctx, target, params.Archived); err != nil {
+		return nil, provider.Fail(archiveFailures[params.Archived], err)
+	}
+	h.Service.SetArchived(ctx, target.ID, params.Archived)
+	return struct{}{}, nil
 }
 
 // NotGroup answers chat.members for a chat that has no members list.

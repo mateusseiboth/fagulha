@@ -129,6 +129,13 @@ Códigos de saída: `0` normal, `1` falha ao ler o stdin, `2` argumentos inváli
   `archive`; Telegram por `notify_settings.mute_until` dos diálogos (silenciado "para sempre" vem sem
   `mutedUntil`), `updateNotifySettings`, a pasta de arquivadas e `updateFolderPeers`. Ficam em
   `fagulha_chat_settings`, mesmo antes de a conversa existir no histórico.
+- `chats.archive { chatId, archived }` arquiva ou desarquiva na conta e só então grava local e emite
+  `<p>.chat`. WhatsApp manda o patch `archive` do app state pelo JID do telefone (nunca o LID), com a
+  última mensagem conhecida; Telegram usa `folders.editPeerFolders` (pasta 1 arquivo, 0 principal).
+- WhatsApp: cada aparelho desarquiva sozinho quando chega mensagem nova (não vem evento). O sidecar faz
+  o mesmo para mensagem recebida ao vivo (não a minha, não a do history sync), a menos que a conta tenha
+  "Manter conversas arquivadas" (app state `UnarchiveChatsSetting`, guardado em
+  `fagulha_whatsapp_flags`). Telegram desarquiva no servidor e avisa por `updateFolderPeers`.
 - Ids de conversa: WhatsApp usa o JID (`5511...@s.whatsapp.net`, `...@g.us`); Telegram usa
   `user:<id>`, `chat:<id>` ou `channel:<id>`.
 

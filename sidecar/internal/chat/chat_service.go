@@ -161,6 +161,18 @@ func ResolvePageSize(limit int) int {
 	return min(limit, maxPageSize)
 }
 
+// FindChat reads one chat of the history with its last message.
+func (s *ChatService) FindChat(ctx context.Context, chatID string) (domain.Chat, error) {
+	found, err := s.store.FindChat(ctx, chatID)
+	if errors.Is(err, history.ErrNotFound) {
+		return found, fmt.Errorf("%w: %w", chatNotFound(), err)
+	}
+	if err != nil {
+		return found, serviceError("ler chat", err)
+	}
+	return found, nil
+}
+
 func (s *ChatService) FindMessage(ctx context.Context, chatID, id string) (domain.Message, error) {
 	msg, err := s.store.FindMessage(ctx, chatID, id)
 	if errors.Is(err, history.ErrNotFound) {
@@ -230,7 +242,7 @@ func (s *ChatService) SaveHistory(ctx context.Context, msgs []domain.Message) er
 func (s *ChatService) MarkRead(ctx context.Context, chatID string) error {
 	err := s.store.SetUnread(ctx, chatID, 0)
 	if errors.Is(err, history.ErrNotFound) {
-		return protocol.NewError(protocol.CodeNotFound, "Conversa não encontrada. Atualize a lista.")
+		return chatNotFound()
 	}
 	if err != nil {
 		return serviceError("marcar como lido", err)
@@ -383,6 +395,10 @@ func (s *ChatService) EmitTyping(typing domain.Typing) {
 
 func (s *ChatService) EmitPresence(presence domain.Presence) {
 	s.emitter.Emit(s.prefix+".presence", presence)
+}
+
+func chatNotFound() *protocol.Error {
+	return protocol.NewError(protocol.CodeNotFound, "Conversa não encontrada. Atualize a lista.")
 }
 
 func messageNotFound(err error) error {

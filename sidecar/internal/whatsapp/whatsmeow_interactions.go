@@ -6,7 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"time"
 
+	"go.mau.fi/whatsmeow/appstate"
+	"go.mau.fi/whatsmeow/proto/waCommon"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
 	"google.golang.org/protobuf/proto"
@@ -239,4 +242,42 @@ func (c *whatsmeowClient) isOwn(jid types.JID) bool {
 		return false
 	}
 	return jid.User == device.ID.User || jid.User == device.GetLID().User
+}
+
+// Archive addresses the chat by its phone number, never by the LID, as the chat is stored.
+func (c *whatsmeowClient) Archive(ctx context.Context, target domain.Chat, archived bool) error {
+	jid, err := parseChatJID(target.ID)
+	if err != nil {
+		return err
+	}
+	jid = c.currentNames().canonicalChat(ctx, jid)
+	lastAt, lastKey := buildLastMessageKey(jid, target.LastMessage)
+	if err := c.current().SendAppState(ctx, appstate.BuildArchive(jid, archived, lastAt, lastKey)); err != nil {
+		return fmt.Errorf("erro ao arquivar %s no WhatsApp: %w", target.ID, err)
+	}
+	return nil
+}
+
+// buildLastMessageKey points the archive at the last message known here; without one, whatsmeow
+// marks the range with the current time.
+func buildLastMessageKey(chatJID types.JID, last *domain.Message) (time.Time, *waCommon.MessageKey) {
+	if last == nil {
+		return time.Time{}, nil
+	}
+	key := &waCommon.MessageKey{
+		RemoteJID:   proto.String(chatJID.String()),
+		FromMe:      proto.Bool(last.FromMe),
+		ID:          proto.String(last.ID),
+		Participant: participantOf(chatJID, *last),
+	}
+	return time.UnixMilli(last.Timestamp), key
+}
+
+// participantOf: only a group message from someone else names who sent it.
+func participantOf(chatJID types.JID, msg domain.Message) *string {
+	sender := senderOf(msg)
+	if chatKindOf(chatJID) != domain.ChatKindGroup || sender.IsEmpty() {
+		return nil
+	}
+	return proto.String(sender.String())
 }

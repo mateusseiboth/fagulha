@@ -1,6 +1,6 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Loader2 } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { buildTimeline, type TimelineItem } from "@core/chat/timeline";
 import type { ConversationKind } from "@core/encryption/encryptionPolicy";
 import { useChatStore } from "@stores/useChatStore";
@@ -8,6 +8,8 @@ import { useUiStore } from "@stores/useUiStore";
 import { MessageBubble } from "@features/chat/MessageBubble";
 import { useHistory } from "@features/chat/useHistory";
 import { TypingIndicator } from "@features/chat/TypingIndicator";
+import { toCopiedMessage } from "@features/chat/copiedMessage";
+import { copyIdProps, useCopyWithSender } from "@hooks/useCopyWithSender";
 
 const EMPTY: never[] = [];
 const NEAR_BOTTOM_PX = 120;
@@ -28,6 +30,9 @@ const TIMELINE_VIEWS: {
   ),
   message: (item) => <MessageBubble message={item.message} first={item.first} last={item.last} />,
 };
+
+/** Só a linha de mensagem entra na cópia com remetente (o separador de dia fica de fora). */
+const copyPropsOf = (item: TimelineItem) => (item.kind === "message" ? copyIdProps(item.key) : {});
 
 const renderItem = (item: TimelineItem) =>
   (TIMELINE_VIEWS[item.kind] as (i: TimelineItem) => React.ReactNode)(item);
@@ -91,6 +96,15 @@ export const MessageList = ({
   const typing = useChatStore((s) => s.chatStates[conversationId] === "composing");
   const focusId = useUiStore((s) => s.focusMessageId);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const onCopy = useCopyWithSender(
+    useCallback(
+      (id: string) => {
+        const message = messages.find((m) => m.id === id);
+        return message ? toCopiedMessage(message) : undefined;
+      },
+      [messages],
+    ),
+  );
   // O projeto não usa o React Compiler; a regra existe para ele. O virtualizer é a peça que
   // mantém a lista leve, e a medição dinâmica dele depende de funções não memoizáveis.
   // oxlint-disable-next-line react/incompatible-library
@@ -153,7 +167,12 @@ export const MessageList = ({
   };
 
   return (
-    <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
+    <div
+      ref={scrollRef}
+      onScroll={onScroll}
+      onCopy={onCopy}
+      className="min-h-0 flex-1 overflow-y-auto"
+    >
       <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
         <HistoryTop
           loading={history.isFetching}
@@ -167,6 +186,7 @@ export const MessageList = ({
             <div
               key={row.key}
               data-index={row.index}
+              {...copyPropsOf(item)}
               ref={virtualizer.measureElement}
               className="absolute top-0 left-0 w-full"
               style={{ transform: `translateY(${row.start}px)` }}

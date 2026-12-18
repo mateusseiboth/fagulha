@@ -17,8 +17,12 @@ import (
 )
 
 // appStateResyncFlag marks the one full app state sync that brings back what earlier versions ignored
-// (favorite stickers, mutes, archives). Bump the suffix to force another one.
-const appStateResyncFlag = "appstate_full_sync_v1"
+// (favorite stickers, mutes, archives, "Keep chats archived"). Bump the suffix to force another one.
+const appStateResyncFlag = "appstate_full_sync_v2"
+
+// keepChatsArchivedFlag is "Keep chats archived" of the account. Unset is the WhatsApp default: a new
+// message brings an archived chat back.
+const keepChatsArchivedFlag = "keep_chats_archived"
 
 // receiptStatuses: a played voice note was read too. Receipts of other kinds say nothing about mine.
 var receiptStatuses = map[types.ReceiptType]domain.MessageStatus{
@@ -196,6 +200,23 @@ func (c *whatsmeowClient) onArchive(evt *events.Archive) {
 	for _, chatID := range c.chatIDsOf(evt.JID) {
 		c.currentListener().OnChatArchived(chatID, evt.Action.GetArchived())
 	}
+}
+
+// onUnarchiveChatsSetting keeps "Keep chats archived", changed on the phone or read by a full sync.
+func (c *whatsmeowClient) onUnarchiveChatsSetting(evt *events.UnarchiveChatsSetting) {
+	keep := !evt.Action.GetUnarchiveChats()
+	if err := c.stickers.SaveFlag(c.lifetime, keepChatsArchivedFlag, keep); err != nil {
+		log.Printf("[STORE] erro ao guardar \"manter conversas arquivadas\" do WhatsApp: %v", err)
+	}
+}
+
+// unarchiveOnArrival: each device brings an archived chat back by itself when someone writes, so no
+// archive event comes for it. "Keep chats archived" turns that off; my own messages never count.
+func (c *whatsmeowClient) unarchiveOnArrival(msg domain.Message) {
+	if msg.FromMe || c.stickers.IsFlagSet(c.lifetime, keepChatsArchivedFlag) {
+		return
+	}
+	c.currentListener().OnChatArchived(msg.ChatID, false)
 }
 
 // onMarkChatAsRead: read on the phone clears here too; "mark as unread" is left to the phone.

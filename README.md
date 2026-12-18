@@ -58,6 +58,12 @@ Mensageiro desktop (Windows e Linux) para o Openfire da empresa, compatível com
 - **Fixar conversa** no topo (botão direito na conversa), **rascunho por conversa** (o texto fica
   ao trocar de conversa e ao reabrir o app, também no WhatsApp e no Telegram) e **ficha do contato**
   (clique no nome no topo da conversa: cargo, setor, e-mails e telefones do vCard do servidor).
+- **Como no WhatsApp Web**, nas três abas: **Esc** fecha uma coisa por vez (resposta, busca,
+  galeria) e por fim a conversa, voltando para a tela vazia; **Arquivar** (botão direito na
+  conversa) tira a conversa da lista até chegar mensagem nova, com a seção "Arquivadas" no topo (a
+  busca acha as arquivadas também). No WhatsApp e no Telegram o arquivar vale na conta e o celular
+  acompanha. **Copiar** uma seleção que passa por várias mensagens leva `[hora, data] Nome:` em
+  cada linha.
 - **Corretor ortográfico em português**, igual no Linux e no Windows, com o dicionário dentro do app
   (VERO, o pt_BR do LibreOffice): sublinha a palavra errada, acentua sozinho no espaço quando só
   existe uma forma acentuada ("nao" vira "não"; Backspace logo depois desfaz) e mostra sugestões e

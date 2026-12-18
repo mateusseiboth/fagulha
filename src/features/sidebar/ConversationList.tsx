@@ -1,4 +1,12 @@
-import { Lock, MessageSquarePlus, Pin, PinOff } from "lucide-react";
+import {
+  Archive,
+  ArchiveRestore,
+  ArrowLeft,
+  Lock,
+  MessageSquarePlus,
+  Pin,
+  PinOff,
+} from "lucide-react";
 import { useCallback, useState, type MouseEvent } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { summarizePresence } from "@core/chat/contacts";
@@ -21,10 +29,13 @@ const usePreview = (last: ChatMessage | undefined) => {
   return `${prefix}${retracted ? "Mensagem apagada" : previewOf(last.content)}`;
 };
 
-/** Botão direito na conversa: fixar no topo ou desafixar. */
-const usePinMenu = (id: string) => {
+/** Botão direito na conversa: fixar no topo e arquivar. */
+const useConversationMenu = (id: string) => {
   const pinned = useChatStore((s) => !!s.pinned[id]);
+  const archived = useChatStore((s) => s.archived[id] !== undefined);
   const togglePin = useChatStore((s) => s.togglePin);
+  const archive = useChatStore((s) => s.archive);
+  const unarchive = useChatStore((s) => s.unarchive);
   const [position, setPosition] = useState<{ x: number; y: number }>();
   const close = useCallback(() => setPosition(undefined), []);
   const open = (event: MouseEvent) => {
@@ -40,6 +51,12 @@ const usePinMenu = (id: string) => {
           label: pinned ? "Desafixar" : "Fixar no topo",
           icon: pinned ? <PinOff className="size-4" /> : <Pin className="size-4" />,
           onSelect: () => togglePin(id),
+          disabled: archived,
+        },
+        {
+          label: archived ? "Desarquivar" : "Arquivar",
+          icon: archived ? <ArchiveRestore className="size-4" /> : <Archive className="size-4" />,
+          onSelect: () => (archived ? unarchive(id) : archive(id)),
         },
       ]}
     />
@@ -58,13 +75,13 @@ const ConversationItem = ({ conversation }: { conversation: Conversation }) => {
   const open = useChatStore((s) => s.openConversation);
   const last = conversation.lastMessage;
   const preview = usePreview(last);
-  const pin = usePinMenu(conversation.id);
+  const menu = useConversationMenu(conversation.id);
 
   return (
     <>
       <button
         onClick={() => open(conversation.id, conversation.kind)}
-        onContextMenu={pin.open}
+        onContextMenu={menu.open}
         className={cn(
           "flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors hover:bg-ink-800",
           active && "bg-gradient-to-r from-brand-500/15 to-transparent hover:from-brand-500/20",
@@ -88,7 +105,7 @@ const ConversationItem = ({ conversation }: { conversation: Conversation }) => {
               {title}
             </p>
             <span className="flex shrink-0 items-center gap-1 text-[11px] text-ink-500">
-              {pin.pinned ? <Pin className="size-3" aria-label="Fixada" /> : null}
+              {menu.pinned ? <Pin className="size-3" aria-label="Fixada" /> : null}
               {last ? formatListTime(last.timestamp) : null}
             </span>
           </div>
@@ -105,10 +122,31 @@ const ConversationItem = ({ conversation }: { conversation: Conversation }) => {
           </div>
         </div>
       </button>
-      {pin.menu}
+      {menu.menu}
     </>
   );
 };
+
+const ArchivedToggle = ({
+  open,
+  count,
+  onToggle,
+}: {
+  open: boolean;
+  count: number;
+  onToggle: () => void;
+}) => (
+  <button
+    onClick={onToggle}
+    className="flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left text-sm text-ink-300 hover:bg-ink-800"
+  >
+    <span className="flex size-10 items-center justify-center rounded-full bg-ink-800 text-ink-400">
+      {open ? <ArrowLeft className="size-4" /> : <Archive className="size-4" />}
+    </span>
+    <span className="flex-1">{open ? "Voltar às conversas" : "Arquivadas"}</span>
+    {open ? null : <span className="text-xs text-ink-500">{count}</span>}
+  </button>
+);
 
 export const ConversationList = () => {
   const conversations = useChatStore(
@@ -117,9 +155,18 @@ export const ConversationList = () => {
   const roster = useChatStore((s) => s.roster);
   const search = useUiStore((s) => s.search);
   const goContacts = useUiStore((s) => s.setSidebarTab);
-  const visible = conversations.filter((c) =>
+  const archivedAt = useChatStore((s) => s.archived);
+  const [showArchived, setShowArchived] = useState(false);
+  const matching = conversations.filter((c) =>
     matchesSearch(search, c.id, roster.find((r) => r.jid === c.id)?.name),
   );
+  const archived = matching.filter((c) => archivedAt[c.id] !== undefined);
+  // Buscando, a arquivada aparece junto (é assim que se acha alguém que saiu da lista).
+  // Sem arquivada sobrando, a tela volta sozinha para as conversas.
+  const inArchive = showArchived && archived.length > 0;
+  const visible = search.trim()
+    ? matching
+    : matching.filter((c) => (archivedAt[c.id] !== undefined) === inArchive);
 
   if (conversations.length === 0)
     return (
@@ -137,6 +184,13 @@ export const ConversationList = () => {
 
   return (
     <div className="flex flex-col gap-0.5">
+      {archived.length > 0 && !search.trim() ? (
+        <ArchivedToggle
+          open={inArchive}
+          count={archived.length}
+          onToggle={() => setShowArchived((v) => !v)}
+        />
+      ) : null}
       {visible.map((c) => (
         <ConversationItem key={c.id} conversation={c} />
       ))}

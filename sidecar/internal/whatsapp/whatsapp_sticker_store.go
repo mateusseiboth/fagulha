@@ -231,8 +231,18 @@ func (s *stickerStore) IsFlagSet(ctx context.Context, name string) bool {
 }
 
 func (s *stickerStore) SetFlag(ctx context.Context, name string) error {
-	const query = `INSERT INTO fagulha_whatsapp_flags (name, value) VALUES (?, '1') ON CONFLICT (name) DO NOTHING`
-	if _, err := s.db.ExecContext(ctx, query, name); err != nil {
+	return s.SaveFlag(ctx, name, true)
+}
+
+// flagWrites: a flag is set while its row exists.
+var flagWrites = map[bool]string{
+	true:  `INSERT INTO fagulha_whatsapp_flags (name, value) VALUES (?, '1') ON CONFLICT (name) DO NOTHING`,
+	false: `DELETE FROM fagulha_whatsapp_flags WHERE name = ?`,
+}
+
+// SaveFlag sets or clears a flag.
+func (s *stickerStore) SaveFlag(ctx context.Context, name string, set bool) error {
+	if _, err := s.db.ExecContext(ctx, flagWrites[set], name); err != nil {
 		return storeError("gravar marca do WhatsApp", err)
 	}
 	return nil

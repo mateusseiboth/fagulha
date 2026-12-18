@@ -1,6 +1,7 @@
 import { Forward, X } from "lucide-react";
 import { useEffect } from "react";
 import { Button } from "@components/ui/Button";
+import { useEscapeLayer } from "@hooks/escapeLayers";
 import { useForwardStore } from "@stores/useForwardStore";
 
 /** No lugar do campo de mensagem enquanto escolhe o que encaminhar. */
@@ -10,6 +11,7 @@ export const ForwardBar = () => {
   const openPicker = useForwardStore((s) => s.openPicker);
   const label = count === 1 ? "1 selecionada" : `${count} selecionadas`;
 
+  useEscapeLayer();
   // Esc cancela a seleção; com a janela de destinos aberta, o Esc é dela.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) =>
