@@ -19,6 +19,7 @@ import { ContextMenu, type MenuItem } from "@components/ui/ContextMenu";
 import { cancelTransfer, confirmSlowPath } from "@features/transfer/fileActions";
 import { platform } from "@lib/platform";
 import { openInViewer } from "@features/viewer/viewerItems";
+import { useThumbnail } from "@hooks/useThumbnail";
 import {
   isImageMime,
   useTransferStore,
@@ -132,6 +133,20 @@ const Progress = ({ t }: { t: Transfer }) =>
     </div>
   ) : null;
 
+/** Pela miniatura; enquanto ela não chega, o espaço fica reservado. */
+const FileImage = ({ t }: { t: Transfer }) => {
+  const { url } = useThumbnail(t.path, t.url);
+  if (!url) return <div className="mb-1.5 h-40 w-full rounded-xl bg-well" />;
+  return (
+    <img
+      src={url}
+      alt={t.name}
+      className="mb-1.5 max-h-72 w-full rounded-xl object-cover"
+      draggable={false}
+    />
+  );
+};
+
 export const FileCard = ({
   file,
   conversationId,
@@ -168,14 +183,7 @@ export const FileCard = ({
       }
       className="group/file relative w-72"
     >
-      {t.url && isImageMime(t.mime) ? (
-        <img
-          src={t.url}
-          alt={t.name}
-          className="mb-1.5 max-h-72 w-full rounded-xl object-cover"
-          draggable={false}
-        />
-      ) : null}
+      {t.url && isImageMime(t.mime) ? <FileImage t={t} /> : null}
       <div className="flex items-center gap-3">
         <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-well">
           {STATUS_ICON[t.status]}

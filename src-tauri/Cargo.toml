@@ -37,13 +37,19 @@ tauri-plugin-process = "2"
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 regex = "1"
+# Miniatura das imagens da conversa: o mesmo `image` que o Tauri já traz, com JPEG e WebP.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = "5"
 notify-rust = "4"
+# Cache do WebKit (`webview_memory`). Mesma versão do wry.
+webkit2gtk = "3.1"
 
 [target.'cfg(windows)'.dependencies]
 tauri-winrt-notification = "0.8"
+# Memória do WebView2 com a janela escondida (`webview_memory`). Mesma versão do wry.
+webview2-com = "0.39"
 # Número no ícone da barra (ITaskbarList3): COM, que o windows-sys não tem. Mesma versão do tao.
 windows = { version = "0.62", features = [
   "Win32_Foundation",

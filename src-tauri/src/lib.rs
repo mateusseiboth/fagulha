@@ -12,8 +12,10 @@ mod idle;
 mod link_preview;
 mod socks5;
 mod taskbar;
+mod thumbnails;
 mod transfers;
 mod tray;
+mod webview_memory;
 
 use tauri::{DragDropEvent, Manager, WebviewWindowBuilder, WindowEvent};
 
@@ -30,6 +32,7 @@ pub fn show_main_window(app: &tauri::AppHandle) {
     let _ = window.unminimize();
     let _ = window.show();
     let _ = window.set_focus();
+    webview_memory::set_hidden(&window, false);
 }
 
 #[tauri::command]
@@ -72,7 +75,9 @@ fn create_main_window(app: &tauri::App) -> Result<bool, Box<dyn std::error::Erro
             .visible(visible)
             .build();
         match built {
-            Ok(_) => {
+            Ok(window) => {
+                webview_memory::configure(&window);
+                webview_memory::set_hidden(&window, !visible);
                 app_log::append(app.handle(), "JANELA", &format!("criada (visível: {visible})"));
                 return Ok(visible);
             }
@@ -93,6 +98,7 @@ fn create_main_window(app: &tauri::App) -> Result<bool, Box<dyn std::error::Erro
 fn hide_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
         let _ = window.hide();
+        webview_memory::set_hidden(&window, true);
     }
 }
 
@@ -101,6 +107,17 @@ fn hide_main_window(app: &tauri::AppHandle) {
 fn on_second_instance(app: &tauri::AppHandle) {
     app_log::append(app, "INICIO", "aberto de novo: mostrando a janela da cópia que já roda");
     show_main_window(app);
+}
+
+fn is_out_of_view(window: &tauri::Window) -> bool {
+    window.is_minimized().unwrap_or(false) || !window.is_visible().unwrap_or(true)
+}
+
+/// Só a janela principal tem webview a ajustar.
+fn on_visibility(window: &tauri::Window, hidden: bool) {
+    if let Some(webview) = window.app_handle().get_webview_window(window.label()) {
+        webview_memory::set_hidden(&webview, hidden);
+    }
 }
 
 pub fn run() {
@@ -151,6 +168,7 @@ pub fn run() {
             open_with::open_with,
             app_log::write_log,
             link_preview::link_preview,
+            thumbnails::image_thumbnail,
         ])
         .setup(|app| {
             let hidden = std::env::args().any(|arg| arg == HIDDEN_ARG);
@@ -179,7 +197,10 @@ pub fn run() {
             WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
                 let _ = window.hide();
+                on_visibility(window, true);
             }
+            // Minimizar também tira de vista; restaurar volta ao normal.
+            WindowEvent::Resized(_) => on_visibility(window, is_out_of_view(window)),
             // Arquivo solto na janela: libera a leitura desses caminhos para a página.
             WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => {
                 window.state::<dropped_files::DroppedFiles>().allow(paths);

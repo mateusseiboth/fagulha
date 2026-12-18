@@ -2,7 +2,7 @@
  * Biblioteca local de figurinhas (IndexedDB, fora do localStorage que tem limite de 5 MB).
  * Guarda o arquivo em base64 com o hash, que é o que identifica a figurinha nos dois formatos.
  */
-import { createStore, del, entries, set } from "idb-keyval";
+import { createStore, del, entries, keys, set } from "idb-keyval";
 import { fromBase64, toBase64 } from "@core/encoding/base64";
 import { sha256Hex } from "@core/encoding/sha256";
 
@@ -53,5 +53,14 @@ export const listStickers = async () =>
   (await entries<string, StoredSticker>(store))
     .map(([, s]) => s)
     .toSorted((a, b) => b.addedAt - a.addedAt);
+
+/** Só os hashes: saber se uma figurinha já está salva sem carregar a coleção inteira. */
+export const listStickerHashes = () => keys<string>(store);
+
+/** O hash que identifica a figurinha na coleção (o mesmo do `saveBytes`); vazio se inválida. */
+export const hashOfSticker = async (data: string) => {
+  const bytes = fromBase64(data);
+  return bytes ? sha256Hex(bytes) : "";
+};
 
 export const removeSticker = (hash: string) => del(hash, store);

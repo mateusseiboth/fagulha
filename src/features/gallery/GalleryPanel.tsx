@@ -8,6 +8,7 @@ import type { ChatMessage } from "@core/xmpp/stanzas/message";
 import { IconButton } from "@components/ui/Button";
 import { cn } from "@lib/cn";
 import { platform } from "@lib/platform";
+import { useThumbnail } from "@hooks/useThumbnail";
 import { useChatStore } from "@stores/useChatStore";
 import { useTransferStore } from "@stores/useTransferStore";
 import { useUiStore } from "@stores/useUiStore";
@@ -38,6 +39,19 @@ const Empty = ({ text }: { text: string }) => (
   <p className="px-6 pt-16 text-center text-sm text-ink-500">{text}</p>
 );
 
+const GridImage = ({ item }: { item: ViewerItem }) => {
+  const { url } = useThumbnail(item.path, item.url);
+  if (!url) return null;
+  return (
+    <img
+      src={url}
+      alt={item.name}
+      loading="lazy"
+      className="size-full object-cover transition-transform group-hover:scale-105"
+    />
+  );
+};
+
 const MediaGrid = ({ items }: { items: ViewerItem[] }) => {
   const open = useViewerStore((s) => s.open);
   if (items.length === 0) return <Empty text="Nenhuma imagem ou vídeo nesta conversa." />;
@@ -50,12 +64,7 @@ const MediaGrid = ({ items }: { items: ViewerItem[] }) => {
           className="group relative aspect-square overflow-hidden rounded-lg bg-ink-800"
         >
           {mediaKindOf(item) === "image" ? (
-            <img
-              src={item.url}
-              alt={item.name}
-              loading="lazy"
-              className="size-full object-cover transition-transform group-hover:scale-105"
-            />
+            <GridImage item={item} />
           ) : (
             <span className="flex size-full items-center justify-center text-ink-400">
               <Film className="size-7" />

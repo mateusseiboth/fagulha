@@ -1,17 +1,16 @@
 import { BookmarkPlus, Check, ImageOff, Loader2 } from "lucide-react";
 import type { StickerRef } from "@core/dino/dinoContent";
-import { useStickers } from "@features/stickers/useStickers";
+import { useSaveSticker } from "@features/stickers/useStickers";
 import { usePubsubSticker } from "@features/stickers/usePubsubSticker";
 import { openSingleImage } from "@features/viewer/viewerItems";
 
 type StickerFile = { mime: string; data: string };
 
 const SaveButton = ({ sticker }: { sticker: StickerFile }) => {
-  const { data: stickers = [], saveReceived } = useStickers();
-  const saved = stickers.some((s) => s.data === sticker.data);
+  const { isSaved: saved, save } = useSaveSticker(sticker);
   return (
     <button
-      onClick={() => saveReceived(sticker)}
+      onClick={save}
       disabled={saved}
       title={saved ? "Já está na sua coleção" : "Salvar na minha coleção"}
       className="absolute -top-2 -right-2 hidden size-7 items-center justify-center rounded-full border border-ink-700 bg-ink-850 text-ink-300 shadow-lg group-hover/sticker:flex hover:text-brand-300 disabled:text-emerald-400"

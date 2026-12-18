@@ -123,6 +123,8 @@ export interface Platform {
   writeTempFile(name: string, bytes: Uint8Array<ArrayBuffer>): Promise<string>;
   /** URL que o webview consegue carregar para um arquivo salvo (imagem, vídeo, PDF). */
   fileUrl(path: string): string;
+  /** URL da miniatura de uma imagem salva (o original, quando ela já é pequena). */
+  thumbnailUrl(path: string): Promise<string>;
   openPath(path: string): Promise<void>;
   revealPath(path: string): Promise<void>;
   /** Seletor de aplicativos do sistema para abrir o arquivo. */
@@ -197,6 +199,7 @@ const createTauriPlatform = (): Platform => ({
       },
     }),
   fileUrl: (path) => convertFileSrc(path),
+  thumbnailUrl: async (path) => convertFileSrc(await invoke<string>("image_thumbnail", { path })),
   writeTempFile: (name, bytes) =>
     invoke<string>("write_temp_file", bytes, {
       headers: { "x-file-name": encodeURIComponent(name) },
@@ -301,6 +304,7 @@ const createBrowserPlatform = (): Platform => {
       return name;
     },
     fileUrl: (path) => path,
+    thumbnailUrl: async (path) => path,
     writeTempFile: async (name) => name,
     openPath: async () => {},
     revealPath: async () => {},

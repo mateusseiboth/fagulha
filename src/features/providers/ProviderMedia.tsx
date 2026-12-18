@@ -13,6 +13,7 @@ import { formatBytes } from "@core/transfer/transferPolicy";
 import { ContextMenu, type MenuItem } from "@components/ui/ContextMenu";
 import { cn } from "@lib/cn";
 import { platform } from "@lib/platform";
+import { useThumbnail } from "@hooks/useThumbnail";
 import { RichText } from "@features/chat/RichText";
 import { autoDownload, downloadMedia } from "@features/providers/providerService";
 import { openProviderMedia } from "@features/providers/providerViewer";
@@ -55,7 +56,10 @@ const SmoothImage = ({ message, sticker }: { message: SidecarMessage; sticker: b
   const [loaded, setLoaded] = useState(false);
   const media = message.media;
   const thumb = media?.thumbnail ? `data:image/jpeg;base64,${media.thumbnail}` : undefined;
-  const full = media?.path ? platform.fileUrl(media.path) : undefined;
+  const { url: full } = useThumbnail(
+    media?.path,
+    media?.path ? platform.fileUrl(media.path) : undefined,
+  );
   return (
     <span className="relative block">
       {thumb && !(full && loaded) ? (
