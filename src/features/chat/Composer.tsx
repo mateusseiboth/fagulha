@@ -75,8 +75,8 @@ const EFFECTS: Array<{ event: DinoEvent; label: string }> = [
 const TYPING_PAUSE_MS = 4000;
 
 /**
- * Como cada figurinha vai: inline (o Dino entende) até ~570 KB com cadeado; acima, pedaços no
- * PubSub do servidor e a mensagem leva só a referência (`dinosticker:v2`).
+ * Como cada figurinha vai: inline até caber no histórico do servidor (~25 KB com cadeado); acima,
+ * pedaços no PubSub do servidor e a mensagem leva só a referência (`dinosticker:v2`).
  */
 const STICKER_REFS: Record<StickerTransport, (sticker: StoredSticker) => Promise<StickerRef>> = {
   inline: async ({ mime, data }) => ({ source: "inline", mime, data }),

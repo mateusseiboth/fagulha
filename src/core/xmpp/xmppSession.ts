@@ -16,6 +16,7 @@ import {
   type VoteEvent,
 } from "@core/chat/poll";
 import { createStickerPubsub } from "@core/stickers/stickerPubsub";
+import { chooseStickerTransport } from "@core/stickers/stickerPolicy";
 import type { Element } from "@xmpp/xml";
 import type { ChatContent } from "@core/chat/chatContent";
 import {
@@ -345,6 +346,20 @@ export const createXmppSession = (options: SessionOptions) => {
     };
   };
 
+  /**
+   * Figurinha inline que não caberia no histórico (encaminhada, agendada, resposta automática) vai
+   * pelo PubSub, como no composer: acima do limite do MAM ela sumiria ao reabrir a conversa.
+   */
+  const toArchivable = async (
+    content: MessageContent,
+    encrypt: boolean,
+  ): Promise<MessageContent> => {
+    if (content.kind !== "sticker" || content.sticker.source !== "inline") return content;
+    const size = Math.floor((content.sticker.data.length * 3) / 4);
+    if (chooseStickerTransport({ size, encrypt }) === "inline") return content;
+    return { kind: "sticker", sticker: await stickers.publish(content.sticker) };
+  };
+
   const sendMessage = async (request: SendRequest): Promise<ChatMessage> => {
     const id = newId();
     const type = MESSAGE_TYPE_BY_KIND[request.kind];
@@ -353,7 +368,8 @@ export const createXmppSession = (options: SessionOptions) => {
     const replaces = request.correct ? originalIdOf(request.correct) : undefined;
     const forward = request.forwardedFrom;
     const forwardFallback = forward ? buildForwardFallback(forward.name) : "";
-    const plain = (reply?.fallback ?? "") + forwardFallback + serializeDinoContent(request.content);
+    const content = await toArchivable(request.content, encrypt);
+    const plain = (reply?.fallback ?? "") + forwardFallback + serializeDinoContent(content);
     const body = await encodeOutgoingBody({ kind: "text", text: plain }, { encrypt });
     const attention = isAttention(request.content);
 

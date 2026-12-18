@@ -1,15 +1,14 @@
 /**
  * Limite da figurinha inline. O corpo cifrado é base64 DE OUTRO base64: o limite cai bastante
- * com o cadeado fechado. Estourar o stanza de 1 MiB derruba a conexão inteira no Openfire.
+ * com o cadeado fechado. Corpo acima do que o MAM grava some do histórico ao reabrir.
  */
 import { describe, expect, test } from "bun:test";
 import { encodeOutgoingBody } from "@core/dino/dinoContent";
 import {
   chooseStickerTransport,
+  MAX_ARCHIVED_BODY_BYTES,
   maxInlineStickerBytes,
-  MAX_STANZA_BYTES,
   MAX_STICKER_BYTES,
-  STANZA_OVERHEAD_BYTES,
 } from "@core/stickers/stickerPolicy";
 
 const corpoDaFigurinha = async (bytes: number, encrypt: boolean) =>
@@ -22,9 +21,9 @@ const corpoDaFigurinha = async (bytes: number, encrypt: boolean) =>
   );
 
 describe("maxInlineStickerBytes", () => {
-  test.each([true, false])("no limite, o corpo (cifrado=%p) cabe no stanza", async (encrypt) => {
+  test.each([true, false])("no limite, o corpo (cifrado=%p) cabe no histórico", async (encrypt) => {
     const body = await corpoDaFigurinha(maxInlineStickerBytes({ encrypt }), encrypt);
-    expect(body.length).toBeLessThanOrEqual(MAX_STANZA_BYTES - STANZA_OVERHEAD_BYTES);
+    expect(body.length).toBeLessThanOrEqual(MAX_ARCHIVED_BODY_BYTES);
   });
 
   test("cifrado o limite é menor", () => {
@@ -35,8 +34,8 @@ describe("maxInlineStickerBytes", () => {
 });
 
 describe("chooseStickerTransport", () => {
-  test("cabe: vai inline (o Dino entende)", () => {
-    expect(chooseStickerTransport({ size: 200_000, encrypt: true })).toBe("inline");
+  test("cabe: vai inline", () => {
+    expect(chooseStickerTransport({ size: 20_000, encrypt: true })).toBe("inline");
   });
   test("não cabe: vai por referência no PubSub", () => {
     expect(chooseStickerTransport({ size: 2_000_000, encrypt: false })).toBe("pubsub");
