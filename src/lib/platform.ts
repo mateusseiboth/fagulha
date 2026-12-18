@@ -114,7 +114,7 @@ export interface Platform {
   isFocused(): Promise<boolean>;
   /** Chamado quando o usuário pede para sair (menu da bandeja). */
   onQuitRequested(handler: () => Promise<void>): void;
-  /** Grava o arquivo recebido em Downloads/Fagulha e devolve o caminho. */
+  /** Grava o arquivo recebido na pasta dos recebidos e devolve o caminho. */
   saveDownload(
     name: string,
     bytes: Uint8Array<ArrayBuffer>,
@@ -164,6 +164,17 @@ export interface Platform {
    * `undefined` se cancelou. Abre na pasta do Spark da conta, quando ela existe.
    */
   pickSparkTranscripts(account: string): Promise<SparkTranscriptFile[] | undefined>;
+  /** Pasta onde o recebido é gravado (padrão `Downloads/Fagulha`). */
+  downloadFolder(): Promise<DownloadFolder | undefined>;
+  /** Diálogo do sistema para escolher a pasta. `undefined` se cancelou. */
+  pickDownloadFolder(): Promise<DownloadFolder | undefined>;
+  resetDownloadFolder(): Promise<DownloadFolder | undefined>;
+}
+
+export interface DownloadFolder {
+  path: string;
+  /** Escolhida pela pessoa (não é a padrão). */
+  custom: boolean;
 }
 
 const currentOs = desktopOsOf(navigator.userAgent);
@@ -269,6 +280,10 @@ const createTauriPlatform = (): Platform => ({
   pickSparkTranscripts: async (account) =>
     (await invoke<SparkTranscriptFile[] | null>("pick_spark_transcripts", { account })) ??
     undefined,
+  downloadFolder: () => invoke<DownloadFolder>("download_folder"),
+  pickDownloadFolder: async () =>
+    (await invoke<DownloadFolder | null>("pick_download_folder")) ?? undefined,
+  resetDownloadFolder: () => invoke<DownloadFolder>("reset_download_folder"),
 });
 
 const isSparkCandidate = (file: File) =>
@@ -350,6 +365,10 @@ const createBrowserPlatform = (): Platform => {
     writeLog: async (tag, line) => console.info(`[${tag}] ${line}`),
     linkPreview: async () => undefined,
     pickSparkTranscripts: pickFolderInBrowser,
+    // No navegador quem decide é o próprio navegador.
+    downloadFolder: async () => undefined,
+    pickDownloadFolder: async () => undefined,
+    resetDownloadFolder: async () => undefined,
   };
 };
 

@@ -24,6 +24,8 @@ interface SettingsStore {
   spellingWords: string[];
   /** Cartão com título e imagem embaixo da mensagem com link. */
   linkPreviews: boolean;
+  /** Texto da mensagem na notificação. Desligado: só quem enviou (decisão do dono). */
+  notificationText: boolean;
   settingsOpen: boolean;
   setVacation(vacation: VacationSettings): void;
   setAwayAfterSeconds(seconds: number): void;
@@ -33,6 +35,7 @@ interface SettingsStore {
   markAutostartConfigured(): void;
   addSpellingWord(word: string): void;
   toggleLinkPreviews(): void;
+  toggleNotificationText(): void;
   openSettings(): void;
   closeSettings(): void;
 }
@@ -48,6 +51,7 @@ export const useSettingsStore = create<SettingsStore>()(
       autostartConfigured: false,
       spellingWords: [],
       linkPreviews: true,
+      notificationText: false,
       settingsOpen: false,
       setVacation: (vacation) => set({ vacation }),
       setAwayAfterSeconds: (awayAfterSeconds) => set({ awayAfterSeconds }),
@@ -63,6 +67,7 @@ export const useSettingsStore = create<SettingsStore>()(
           spellingWords: [...new Set([...s.spellingWords, word.toLocaleLowerCase("pt-BR")])],
         })),
       toggleLinkPreviews: () => set((s) => ({ linkPreviews: !s.linkPreviews })),
+      toggleNotificationText: () => set((s) => ({ notificationText: !s.notificationText })),
       openSettings: () => set({ settingsOpen: true }),
       closeSettings: () => set({ settingsOpen: false }),
     }),
@@ -77,6 +82,7 @@ export const useSettingsStore = create<SettingsStore>()(
         autostartConfigured: s.autostartConfigured,
         spellingWords: s.spellingWords,
         linkPreviews: s.linkPreviews,
+        notificationText: s.notificationText,
       }),
     },
   ),

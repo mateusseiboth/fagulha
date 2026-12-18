@@ -1,4 +1,4 @@
-//! Arquivos recebidos vão para `Downloads/Fagulha`. Os bytes chegam crus pelo IPC (sem JSON) e
+//! Arquivos recebidos vão para a pasta escolhida (`received_folder`, padrão `Downloads/Fagulha`). Os bytes chegam crus pelo IPC (sem JSON) e
 //! o nome vem no header `x-file-name`, codificado com `encodeURIComponent`.
 use std::fs::{self, OpenOptions};
 use std::io::ErrorKind;
@@ -8,7 +8,8 @@ use percent_encoding::percent_decode_str;
 use tauri::ipc::{InvokeBody, Request};
 use tauri::{AppHandle, Manager};
 
-const FOLDER: &str = "Fagulha";
+use crate::received_folder;
+
 const NAME_HEADER: &str = "x-file-name";
 const SUBFOLDER_HEADER: &str = "x-subfolder";
 /** Única subpasta aceita: o que eu envio fica separado do que recebo. */
@@ -46,11 +47,9 @@ pub(crate) fn reserve_path(dir: &Path, name: &str) -> Result<PathBuf, String> {
     Err("Não foi possível escolher um nome para o arquivo.".into())
 }
 
-/// `Downloads/Fagulha`, criada se faltar: onde fica todo arquivo recebido.
+/// A pasta dos recebidos, criada se faltar: onde fica todo arquivo recebido.
 pub(crate) fn fagulha_dir(app: &AppHandle) -> Result<PathBuf, String> {
-    let dir = app.path().download_dir().map_err(|e| format!("erro ao achar a pasta Downloads: {e}"))?.join(FOLDER);
-    fs::create_dir_all(&dir).map_err(|e| format!("erro ao criar a pasta: {e}"))?;
-    Ok(dir)
+    received_folder::current_dir(app)
 }
 
 fn file_name(request: &Request<'_>) -> String {
@@ -63,7 +62,7 @@ pub fn save_download(app: AppHandle, request: Request<'_>) -> Result<String, Str
     let InvokeBody::Raw(bytes) = request.body() else {
         return Err("Arquivo inválido.".into());
     };
-    let mut dir = app.path().download_dir().map_err(|e| format!("erro ao achar a pasta Downloads: {e}"))?.join(FOLDER);
+    let mut dir = fagulha_dir(&app)?;
     // Subpasta vem da interface, mas só o nome fixo passa: nada de caminho vindo de fora.
     if request.headers().get(SUBFOLDER_HEADER).and_then(|v| v.to_str().ok()) == Some(SENT_FOLDER) {
         dir = dir.join(SENT_FOLDER);

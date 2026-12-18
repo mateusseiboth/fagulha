@@ -1,6 +1,6 @@
 /**
- * O que a notificação de mensagem mostra em cada sistema. No Windows só quem enviou (decisão do
- * dono: o toast aparece para quem estiver olhando a tela); no Linux também a prévia.
+ * O que a notificação de mensagem mostra. Por padrão só quem enviou (decisão do dono: o toast
+ * aparece para quem estiver olhando a tela); o texto da mensagem é opção em Configurações.
  */
 export type DesktopOs = "windows" | "linux";
 
@@ -12,10 +12,10 @@ export interface MessageNotification {
 export const desktopOsOf = (userAgent: string): DesktopOs =>
   userAgent.includes("Windows") ? "windows" : "linux";
 
-const TEXT_BY_OS: Record<DesktopOs, (m: MessageNotification) => { title: string; body: string }> = {
-  windows: ({ sender }) => ({ title: sender, body: "" }),
-  linux: ({ sender, preview }) => ({ title: sender, body: preview }),
-};
-
-export const notificationTextOf = (os: DesktopOs, message: MessageNotification) =>
-  TEXT_BY_OS[os](message);
+export const notificationTextOf = (
+  showText: boolean,
+  { sender, preview }: MessageNotification,
+) => ({
+  title: sender,
+  body: showText ? preview : "",
+});

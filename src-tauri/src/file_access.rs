@@ -106,11 +106,11 @@ use tauri::{AppHandle, Manager, State};
 
 const SENT_STORE: &str = "sent-files.json";
 
-/// Pastas que o app mesmo preenche: o que recebi pelo XMPP e a mídia do WhatsApp/Telegram.
+/// Pastas que o app mesmo preenche: as dos recebidos (a atual e as de antes) e a mídia do
+/// WhatsApp/Telegram.
 fn allowed_dirs(app: &AppHandle) -> Result<Vec<PathBuf>, String> {
-    let downloads = app.path().download_dir().map_err(|e| format!("erro ao achar a pasta Downloads: {e}"))?;
     let data = app.path().app_data_dir().map_err(|e| format!("erro ao achar a pasta do app: {e}"))?;
-    Ok(vec![downloads.join("Fagulha"), data.join("sidecar")])
+    Ok(crate::received_folder::all_dirs(app)?.into_iter().chain([data.join("sidecar")]).collect())
 }
 
 /// Erro de tela: a página pediu um arquivo fora do que pode acessar.

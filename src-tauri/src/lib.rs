@@ -2,6 +2,7 @@ mod app_log;
 mod bring_to_front;
 mod credentials;
 mod downloads;
+mod received_folder;
 mod dropped_files;
 mod file_access;
 mod http_transfer;
@@ -148,6 +149,9 @@ pub fn run() {
             spelling::spell_check,
             downloads::save_download,
             downloads::write_temp_file,
+            received_folder::download_folder,
+            received_folder::pick_download_folder,
+            received_folder::reset_download_folder,
             dropped_files::stat_dropped_file,
             transfers::transfer_listen,
             transfers::transfer_connect,
@@ -188,6 +192,7 @@ pub fn run() {
                 (true, false) => {}
             }
             taskbar::setup(app.handle());
+            app.manage(received_folder::setup(app.handle()));
             let sent = file_access::setup(app.handle()).map_err(|e| Box::<dyn std::error::Error>::from(e))?;
             app.manage(sent);
             Ok(())

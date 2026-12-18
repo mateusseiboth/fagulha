@@ -1,8 +1,10 @@
 import {
+  Bell,
   Camera,
   Check,
   Clock,
   Download,
+  FolderDown,
   History,
   KeyRound,
   Link2,
@@ -23,6 +25,7 @@ import { useSettingsStore } from "@stores/useSettingsStore";
 import { changeMyAvatar } from "@features/avatars/avatarService";
 import { useChangePassword } from "@features/auth/useXmppLogin";
 import { useAutostart } from "@features/settings/useAutostart";
+import { useDownloadFolder } from "@features/settings/useDownloadFolder";
 import { useAppVersion, useAvailableUpdate } from "@features/update/useAppUpdate";
 import { useImportSpark, type SparkImportResult } from "@features/spark/useImportSpark";
 
@@ -224,6 +227,55 @@ const LinkPreviewSection = () => {
   );
 };
 
+const NotificationSection = () => {
+  const enabled = useSettingsStore((s) => s.notificationText);
+  const toggle = useSettingsStore((s) => s.toggleNotificationText);
+  return (
+    <Section icon={<Bell className="size-4" />} title="Notificações">
+      <label className="flex cursor-pointer items-center justify-between gap-3">
+        <span className="text-sm text-ink-300">Mostrar o texto da mensagem na notificação</span>
+        <Switch on={enabled} onToggle={toggle} />
+      </label>
+    </Section>
+  );
+};
+
+const DownloadFolderSection = () => {
+  const folder = useDownloadFolder();
+  // No navegador quem escolhe a pasta é o próprio navegador: a seção não aparece.
+  if (!folder.data) return null;
+  const busy = folder.pick.isPending || folder.reset.isPending;
+  const failed = folder.pick.error ?? folder.reset.error;
+  return (
+    <Section icon={<FolderDown className="size-4" />} title="Arquivos recebidos">
+      <p className="selectable text-sm break-all text-ink-300">{folder.data.path}</p>
+      <div className="mt-3 flex justify-end gap-2">
+        {folder.data.custom ? (
+          <Button
+            variant="subtle"
+            className="h-9"
+            disabled={busy}
+            onClick={() => folder.reset.mutate()}
+          >
+            Voltar para a padrão
+          </Button>
+        ) : null}
+        <Button
+          variant="subtle"
+          className="h-9"
+          disabled={busy}
+          onClick={() => folder.pick.mutate()}
+        >
+          Escolher pasta
+        </Button>
+      </div>
+      {failed ? (
+        <p className="mt-2 text-xs text-red-300">Não foi possível mudar a pasta. Tente de novo.</p>
+      ) : null}
+    </Section>
+  );
+};
+
 const AccentSection = () => {
   const accent = useSettingsStore((s) => s.accent);
   const setAccent = useSettingsStore((s) => s.setAccent);
@@ -403,6 +455,8 @@ export const SettingsDialog = () => {
         <VacationSection />
         <StartupSection />
         <LinkPreviewSection />
+        <NotificationSection />
+        <DownloadFolderSection />
         <UpdateSection />
         <SparkImportSection />
         <PasswordSection />

@@ -102,7 +102,10 @@ Mensageiro desktop (Windows e Linux) para o Openfire da empresa, compatível com
 - **Cor de destaque** nas Configurações: laranja (padrão), azul, turquesa, verde, roxo ou rosa. A
   escolha vira `data-accent` na raiz e o `index.css` troca as variáveis `brand` e `ember`.
 - Bandeja do sistema: fechar a janela não desconecta.
-- **Windows**: a notificação mostra só quem enviou, sem o texto. O ícone da barra de tarefas mostra
+- A notificação mostra só quem enviou; o texto da mensagem é opção em Configurações > Notificações.
+- Arquivos recebidos vão para `Downloads/Fagulha`, ou para a pasta escolhida em Configurações >
+  Arquivos recebidos ("Voltar para a padrão" desfaz). Os já recebidos continuam abrindo.
+- **Windows**: o ícone da barra de tarefas mostra
   o número de não lidas e pisca até a janela ser aberta; fechada para a bandeja, ela volta
   minimizada na barra para poder piscar (como o Spark).
 - **Arquivos de qualquer tamanho** (testado o fluxo com 1 GB; pensado para 4 GB ou mais), sem
@@ -118,7 +121,7 @@ estar conectado. O caminho é escolhido sozinho, nesta ordem:
    `urn:fagulha:transfer:0`. Quem envia abre um servidor HTTP numa porta aleatória, só com os
    arquivos da oferta e protegido por um token de uso único. Quem recebe testa as URLs (um IP por
    interface), baixa em 4 pedaços paralelos de 8 MB com `Range` para
-   `Downloads/Fagulha/.parciais`, retoma do ponto em que parou (queda de rede ou app fechado) e
+   `.parciais` dentro da pasta dos recebidos, retoma do ponto em que parou (queda de rede ou app fechado) e
    confere o sha256 antes de dar o nome final. Uma oferta pode ter vários arquivos.
 2. **SOCKS5 direto (XEP-0065, dentro do SI/XEP-0096)**: é o que o Spark usa. Quem envia escuta
    numa porta aleatória em todas as interfaces.
