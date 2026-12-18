@@ -18,6 +18,7 @@ import { ContactCard } from "@features/contacts/ContactCard";
 import { useReminders } from "@features/saved/useReminders";
 import { useScheduledSender } from "@features/chat/scheduledSender";
 import { GlobalSearch } from "@features/search/GlobalSearch";
+import { useLocalHistory } from "@features/history/localHistory";
 import { useMessageIndexer } from "@features/search/messageIndexer";
 import { useGlobalSearchShortcut } from "@features/search/useGlobalSearchShortcut";
 import { useAutostartDefault } from "@features/settings/useAutostart";
@@ -43,6 +44,7 @@ export const AppShell = () => {
   useTaskbarBadge();
   useReminders();
   useScheduledSender();
+  useLocalHistory();
   useMessageIndexer();
   useGlobalSearchShortcut();
   useSwitcherShortcut();

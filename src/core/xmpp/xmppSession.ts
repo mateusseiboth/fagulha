@@ -584,17 +584,23 @@ export const createXmppSession = (options: SessionOptions) => {
     conversationId,
     kind,
     before,
+    end,
     isKnown,
     maxPages = OLDER_MAX_PAGES,
   }: {
     conversationId: string;
     kind: ConversationKind;
     before?: string;
+    /** Só o arquivado até este instante (ISO): a página antes do que o banco local já tem. */
+    end?: string;
     isKnown: (message: ChatMessage) => boolean;
     maxPages?: number;
   }) => {
     const messages: ChatMessage[] = [];
-    let cursor: { before?: string; end?: string } = before ? { before } : {};
+    let cursor: { before?: string; end?: string } = {
+      ...(before ? { before } : {}),
+      ...(end ? { end } : {}),
+    };
     let repeatedPages = 0;
     for (let page = 1; ; page += 1) {
       const result = await loadHistoryUntil({ conversationId, kind, ...cursor });

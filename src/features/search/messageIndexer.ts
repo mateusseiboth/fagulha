@@ -1,5 +1,6 @@
 /**
- * Índice da busca em todas as conversas. Duas fontes, as duas já decifradas:
+ * Índice da busca em todas as conversas e cópia do servidor no banco local de mensagens
+ * (`@features/history/localHistory`). Duas fontes, as duas já decifradas:
  *  - ao vivo: tudo que entra na store (`onMessagesAdded`);
  *  - histórico: o meu arquivo inteiro (todas as diretas numa leitura só) e o de cada sala, página a
  *    página para trás, até o começo. Continua de onde parou na próxima vez.
@@ -12,6 +13,7 @@ import type { ChatMessage } from "@core/xmpp/stanzas/message";
 import { platform } from "@lib/platform";
 import { openSearchDb, type CrawlState, type SearchDb } from "@lib/searchDb";
 import { currentAccount, useAccountStore } from "@stores/useAccountStore";
+import { saveMessages } from "@features/history/localHistory";
 import { onMessagesAdded, useChatStore } from "@stores/useChatStore";
 import { useSearchIndexStore } from "@stores/useSearchIndexStore";
 import { getSession } from "@features/xmpp/xmppRuntime";
@@ -77,9 +79,17 @@ export const indexMessages = async (messages: readonly ChatMessage[]) => {
 
 const pause = () => new Promise((resolve) => setTimeout(resolve, PAGE_PAUSE_MS));
 
+/**
+ * Versão da leitura: trocar faz o arquivo inteiro ser lido de novo uma vez. A 2 passou a gravar no
+ * banco local de mensagens também (a 1 só indexava o texto, sem as figurinhas).
+ */
+const CRAWL_VERSION = "v2";
+
 const targetsOf = (): CrawlTarget[] => [
-  { id: "me", target: {} },
-  ...useChatStore.getState().bookmarks.map((b) => ({ id: b.room, target: { room: b.room } })),
+  { id: `${CRAWL_VERSION}:me`, target: {} },
+  ...useChatStore
+    .getState()
+    .bookmarks.map((b) => ({ id: `${CRAWL_VERSION}:${b.room}`, target: { room: b.room } })),
 ];
 
 const loadPage = (target: CrawlTarget, before?: string): Promise<ArchivePage> => {
@@ -93,6 +103,7 @@ const oldestOf = (page: ArchivePage) => page.messages[0]?.timestamp ?? 0;
 const isLastPage = (page: ArchivePage) => page.complete || !page.first;
 
 const indexPage = async (db: SearchDb, page: ArchivePage) => {
+  await saveMessages(page.messages);
   await db.put(entriesOf(page.messages));
   await refreshTotal();
   await pause();

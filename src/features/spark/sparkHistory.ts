@@ -1,37 +1,20 @@
 /**
- * Histórico importado do Spark fica só neste computador: o servidor não aceita mensagem antiga no
- * arquivo (MAM). Uma chave por conta e conversa; importar de novo junta pelo id, não duplica.
+ * Banco ANTIGO do histórico importado do Spark (uma lista por conta e conversa). Hoje a importação
+ * grava no banco de mensagens (`@features/history/localHistory`); isto só serve para copiar de lá,
+ * uma vez, o que foi importado antes. Ler a lista inteira ao abrir a conversa é que travava a tela
+ * com anos de histórico.
  */
-import { createStore, get, set } from "idb-keyval";
+import { createStore, get, keys } from "idb-keyval";
 import type { ChatMessage } from "@core/xmpp/stanzas/message";
 
 const store = createStore("fagulha-spark", "conversations");
 
-const keyOf = (account: string, conversationId: string) => `${account}|${conversationId}`;
-
-export const listSparkMessages = async (account: string, conversationId: string) =>
-  (await get<ChatMessage[]>(keyOf(account, conversationId), store)) ?? [];
-
-const groupByConversation = (messages: readonly ChatMessage[]) =>
-  messages.reduce((groups, m) => {
-    const list = groups.get(m.conversationId) ?? [];
-    list.push(m);
-    return groups.set(m.conversationId, list);
-  }, new Map<string, ChatMessage[]>());
-
-const mergeById = (saved: readonly ChatMessage[], incoming: readonly ChatMessage[]) =>
-  [...new Map([...saved, ...incoming].map((m) => [m.id, m])).values()].toSorted(
-    (a, b) => a.timestamp - b.timestamp,
-  );
-
-/** Devolve quantas mensagens eram novas. */
-export const saveSparkMessages = async (account: string, messages: readonly ChatMessage[]) => {
-  let added = 0;
-  for (const [conversationId, incoming] of groupByConversation(messages)) {
-    const saved = await listSparkMessages(account, conversationId);
-    const merged = mergeById(saved, incoming);
-    added += merged.length - saved.length;
-    await set(keyOf(account, conversationId), merged, store);
-  }
-  return added;
+/** Cada conversa importada da conta, uma por vez (a lista de uma conversa já pode ser grande). */
+export const forEachSparkConversation = async (
+  account: string,
+  visit: (messages: ChatMessage[]) => Promise<void>,
+) => {
+  const prefix = `${account}|`;
+  const mine = (await keys<string>(store)).filter((key) => key.startsWith(prefix));
+  for (const key of mine) await visit((await get<ChatMessage[]>(key, store)) ?? []);
 };

@@ -13,7 +13,6 @@ import { useSelecting } from "@stores/useForwardStore";
 import { MessageList } from "@features/chat/MessageList";
 import { useMarkDisplayed } from "@features/chat/useMarkDisplayed";
 import { useFileHistory } from "@features/transfer/useFileHistory";
-import { SPARK_HISTORY_KEY, useSparkHistory } from "@features/spark/useSparkHistory";
 import { GalleryPanel } from "@features/gallery/GalleryPanel";
 import { ConversationSearch } from "@features/search/ConversationSearch";
 import { useSearchShortcut } from "@features/search/useSearchShortcut";
@@ -54,7 +53,8 @@ const KEEP_WHEN_HIDDEN = 80;
 
 /**
  * Ao trocar de conversa, a anterior fica só com as últimas mensagens e o cache do histórico dela é
- * descartado: voltando, o React Query busca de novo (sem buraco entre o que ficou e o antigo).
+ * descartado: voltando, o React Query lê de novo do banco local (sem buraco entre o que ficou e o
+ * antigo).
  */
 const useTrimOnLeave = (activeId: string | undefined) => {
   const queryClient = useQueryClient();
@@ -63,8 +63,6 @@ const useTrimOnLeave = (activeId: string | undefined) => {
       if (!activeId) return;
       useChatStore.getState().trimConversation(activeId, KEEP_WHEN_HIDDEN);
       queryClient.removeQueries({ queryKey: ["history", activeId] });
-      // A volta para a conversa recoloca o importado que o corte tirou da memória.
-      queryClient.removeQueries({ queryKey: [SPARK_HISTORY_KEY, activeId] });
     },
     [activeId, queryClient],
   );
@@ -136,7 +134,6 @@ export const ChatPane = () => {
   const { dragging, handlers } = useFileDrop(activeId);
   useMarkDisplayed(activeId ?? "");
   useFileHistory(activeId);
-  useSparkHistory(activeId);
   useTrimOnLeave(activeId);
   useSearchShortcut();
   useEscapeToClose(closeOneStep);

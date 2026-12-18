@@ -27,8 +27,22 @@ const isSameGroup = (
   b.timestamp - a.timestamp <= GROUP_GAP_MS &&
   dayOf(a.timestamp) === dayOf(b.timestamp);
 
-/** Arquivo de sessão anterior e histórico importado do Spark: não vêm do MAM, vêm deste computador. */
-const isLocalRecord = (m: ChatMessage) => m.content.kind === "file" || !!m.importedFrom;
+/** Arquivo de sessão anterior: volta de uma vez da lista deste computador, com a data original. */
+const isLocalRecord = (m: ChatMessage) => m.content.kind === "file";
+
+/**
+ * A mensagem mais antiga lida da conversa (banco deste computador ou servidor, inclusive o Spark
+ * importado). É dela para trás que se lê a próxima página do banco.
+ */
+export const anchorOf = (messages: readonly ChatMessage[]) =>
+  messages.find((m) => !isLocalRecord(m));
+
+/**
+ * A mais antiga que o SERVIDOR pode ter: o Spark importado é de antes do servidor ou o servidor não
+ * tem. É dela para trás que se pede a próxima página ao MAM.
+ */
+export const serverAnchorOf = (messages: readonly ChatMessage[]) =>
+  messages.find((m) => !isLocalRecord(m) && !m.importedFrom);
 
 /**
  * Registro local não está no MAM: volta da lista deste computador com a data original. Mais antigo
@@ -36,7 +50,7 @@ const isLocalRecord = (m: ChatMessage) => m.content.kind === "file" || !!m.impor
  * encheria o meio da lista sem mudar o topo. Fica escondido até o histórico alcançar a data dele.
  */
 export const withoutDetachedRecords = (messages: readonly ChatMessage[], complete: boolean) => {
-  const anchor = messages.find((m) => !isLocalRecord(m));
+  const anchor = anchorOf(messages);
   if (complete || !anchor) return messages;
   return messages.filter((m) => !isLocalRecord(m) || m.timestamp >= anchor.timestamp);
 };

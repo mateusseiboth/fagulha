@@ -3,7 +3,8 @@
  *
  * O transcript não tem id de mensagem (só para, de, corpo e hora). Por isso cada conversa é
  * comparada com o arquivo do servidor no mesmo período: o que o servidor já tem não é guardado
- * (aparece uma vez só, com o id do servidor), e fica aqui só o que ele não tem.
+ * (aparece uma vez só, com o id do servidor), e o que ele não tem entra no banco de mensagens
+ * deste computador, como qualquer outra mensagem.
  */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { withoutServerTwins } from "@core/chat/messageTwins";
@@ -12,9 +13,8 @@ import type { ChatMessage } from "@core/xmpp/stanzas/message";
 import type { XmppSession } from "@core/xmpp/xmppSession";
 import { platform } from "@lib/platform";
 import { currentAccount } from "@stores/useAccountStore";
+import { saveMessages } from "@features/history/localHistory";
 import { indexMessages } from "@features/search/messageIndexer";
-import { saveSparkMessages } from "@features/spark/sparkHistory";
-import { SPARK_HISTORY_KEY } from "@features/spark/useSparkHistory";
 import { getSession } from "@features/xmpp/xmppRuntime";
 
 export interface SparkImportResult {
@@ -72,7 +72,7 @@ const importFolder = async (): Promise<SparkImportResult | undefined> => {
   const missing: ChatMessage[] = [];
   for (const [jid, imported] of groupByConversation(parsed))
     missing.push(...(await missingOnServer(session, jid, imported)));
-  const added = await saveSparkMessages(account, missing);
+  const added = await saveMessages(missing);
   await indexMessages(missing);
   const onServer = parsed.length - missing.length;
   void platform.writeLog(
@@ -91,6 +91,7 @@ export const useImportSpark = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: importFolder,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: [SPARK_HISTORY_KEY] }),
+    // A conversa aberta relê do banco e passa a mostrar o que acabou de entrar.
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["history"] }),
   });
 };

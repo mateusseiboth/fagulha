@@ -29,6 +29,8 @@ export interface SearchDb {
   known(keys: string[]): Promise<Set<string>>;
   search(plan: SearchPlan, limit: number): Promise<IndexedMessage[]>;
   count(): Promise<number>;
+  /** Até `limit` linhas depois da chave `after`, em ordem de chave: para ler o índice aos poucos. */
+  readPage(after: string | undefined, limit: number): Promise<IndexedMessage[]>;
   crawlState(target: string): Promise<CrawlState | undefined>;
   saveCrawlState(state: CrawlState): Promise<void>;
   close(): void;
@@ -116,6 +118,13 @@ export const openSearchDb = async (account: string): Promise<SearchDb> => {
     known: (keys) => knownOf(db, keys),
     search: (plan, limit) => searchIn(db, plan, limit),
     count: () => requestOf(db.transaction(MESSAGES).objectStore(MESSAGES).count()),
+    readPage: (after, limit) =>
+      requestOf(
+        db
+          .transaction(MESSAGES)
+          .objectStore(MESSAGES)
+          .getAll(after === undefined ? undefined : IDBKeyRange.lowerBound(after, true), limit),
+      ) as Promise<IndexedMessage[]>,
     crawlState: (target) =>
       requestOf(db.transaction(CRAWL).objectStore(CRAWL).get(target)) as Promise<
         CrawlState | undefined

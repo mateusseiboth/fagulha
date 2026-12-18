@@ -273,7 +273,7 @@ export const compactForStorage = (conversations: Record<string, Conversation>) =
 /**
  * Conversa que saiu da tela fica só com as últimas mensagens: o histórico inteiro de cada
  * conversa aberta ficava na memória da tela (o WebKit chegava a 126 MB só de JavaScript).
- * Ao voltar, o histórico mais antigo é buscado de novo no servidor.
+ * Ao voltar, o histórico mais antigo é lido de novo do banco deste computador.
  */
 export const trimConversation = (
   state: ConversationState,

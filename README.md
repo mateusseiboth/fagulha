@@ -15,8 +15,11 @@ Mensageiro desktop (Windows e Linux) para o Openfire da empresa, compatível com
 - Contatos por grupo compartilhado, com presença (grupo fechado continua fechado ao reabrir o app);
   conversas; salas favoritas (formato do Spark e
   do Dino).
-- Histórico do servidor (MAM), carregado ao rolar para cima. Carbons: o que você manda pelo Dino
-  aparece aqui e vice-versa.
+- **Histórico guardado neste computador** (IndexedDB, um banco por conta): tudo o que chega, sai
+  ou vem do servidor fica gravado, e a conversa abre daqui na hora, também sem conexão. O servidor
+  (MAM) só sincroniza: ao abrir traz o que chegou depois, e ao rolar para cima é consultado quando
+  o banco local acabou. Mensagem que o servidor não arquivou continua na conversa. Carbons: o que
+  você manda pelo Dino aparece aqui e vice-versa.
 - **Cadeado por conversa** no protocolo do Dino custom (`dinoenc:v2`), só para marcos, veronica e
   camila: automático (cifra entre os três quando usam Dino ou Fagulha), sempre cifrar ou sem
   criptografia. Os demais mandam aberto, sem a opção, e leem normalmente o que chega cifrado.
@@ -89,8 +92,8 @@ Mensageiro desktop (Windows e Linux) para o Openfire da empresa, compatível com
   dos dois lados e também no histórico.
 - **Importar o histórico do Spark** (Configurações): escolhe a pasta (abre na do Spark da conta) e
   cada transcript `.xml` vai para a conversa do contato certo, inclusive arquivo copiado do Spark de
-  outra pessoa. O que o servidor já tem não é importado de novo; o resto fica só neste computador
-  e entra na busca.
+  outra pessoa. O que o servidor já tem não é importado de novo; o resto vai para o histórico
+  guardado neste computador, aparece na conversa conforme se rola até a data dele e entra na busca.
 - Presença manual (disponível, ausente, ocupado) e **ausente automático depois de um tempo sem
   usar o computador** (2 minutos por padrão, ajustável em Configurações, ou nunca), inclusive com o
   app minimizado.
