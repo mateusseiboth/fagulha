@@ -3,6 +3,7 @@ import {
   Check,
   Clock,
   Download,
+  History,
   KeyRound,
   Link2,
   Loader2,
@@ -23,6 +24,7 @@ import { changeMyAvatar } from "@features/avatars/avatarService";
 import { useChangePassword } from "@features/auth/useXmppLogin";
 import { useAutostart } from "@features/settings/useAutostart";
 import { useAppVersion, useAvailableUpdate } from "@features/update/useAppUpdate";
+import { useImportSpark, type SparkImportResult } from "@features/spark/useImportSpark";
 
 const Section = ({
   icon,
@@ -294,6 +296,42 @@ const UpdateSection = () => {
   );
 };
 
+const sparkResultText = (result: SparkImportResult) => {
+  if (result.files === 0) return "Nenhum histórico do Spark nessa pasta.";
+  if (result.conversations === 0) return "Os arquivos não têm conversas desta conta.";
+  return `${result.conversations} conversas: ${result.added} mensagens importadas, ${result.onServer} já estavam no servidor.`;
+};
+
+const SparkImportSection = () => {
+  const importSpark = useImportSpark();
+  return (
+    <Section icon={<History className="size-4" />} title="Histórico do Spark">
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-sm text-ink-300">
+          Escolha a pasta de histórico do Spark. As conversas aparecem com cada contato.
+        </span>
+        <Button
+          variant="subtle"
+          className="h-9 shrink-0"
+          disabled={importSpark.isPending}
+          onClick={() => importSpark.mutate()}
+        >
+          {importSpark.isPending ? <Loader2 className="size-4 animate-spin" /> : null}
+          Importar
+        </Button>
+      </div>
+      {importSpark.data ? (
+        <p className="mt-2 text-xs text-ink-400">{sparkResultText(importSpark.data)}</p>
+      ) : null}
+      {importSpark.error ? (
+        <p className="mt-2 text-xs text-red-300">
+          {importSpark.error.message || "Não foi possível importar. Tente de novo."}
+        </p>
+      ) : null}
+    </Section>
+  );
+};
+
 const PASSWORD_INPUT =
   "selectable h-10 w-full rounded-xl border border-ink-700 bg-ink-850 px-3 text-sm outline-none focus:border-brand-500";
 
@@ -366,6 +404,7 @@ export const SettingsDialog = () => {
         <StartupSection />
         <LinkPreviewSection />
         <UpdateSection />
+        <SparkImportSection />
         <PasswordSection />
       </div>
     </Dialog>

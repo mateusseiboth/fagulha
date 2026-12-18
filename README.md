@@ -84,7 +84,13 @@ Mensageiro desktop (Windows e Linux) para o Openfire da empresa, compatível com
   servidor (`dinosticker:v2`), que só o Fagulha lê por enquanto.
 - Efeitos `/attention` (traz a janela para frente, mesmo minimizada), `/party` e `/space`.
 - Alertas do servidor (mensagens `headline`) em banner e notificação.
-- Mensagem em massa (XEP-0033): separa sozinho quem recebe cifrado de quem recebe aberto.
+- Mensagem em massa: uma mensagem para cada destinatário, separando sozinho quem recebe cifrado de
+  quem recebe aberto. A bolha mostra "Mensagem em massa" (`<mass xmlns="urn:fagulha:mass:0"/>`),
+  dos dois lados e também no histórico.
+- **Importar o histórico do Spark** (Configurações): escolhe a pasta (abre na do Spark da conta) e
+  cada transcript `.xml` vai para a conversa do contato certo, inclusive arquivo copiado do Spark de
+  outra pessoa. O que o servidor já tem não é importado de novo; o resto fica só neste computador
+  e entra na busca.
 - Presença manual (disponível, ausente, ocupado) e **ausente automático depois de um tempo sem
   usar o computador** (2 minutos por padrão, ajustável em Configurações, ou nunca), inclusive com o
   app minimizado.

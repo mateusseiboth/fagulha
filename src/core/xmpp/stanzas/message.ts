@@ -50,6 +50,10 @@ export interface ChatMessage {
   /** Já corrigida: quando e por qual stanza (o "lido" do contato pode vir com o id da correção). */
   editedAt?: number;
   correctionId?: string;
+  /** Saiu na mensagem em massa: a mesma mensagem foi para várias pessoas. */
+  mass?: boolean;
+  /** Veio de fora do servidor: histórico importado do Spark, guardado só neste computador. */
+  importedFrom?: "spark";
 }
 
 export interface AlertMessage {
@@ -123,6 +127,8 @@ export interface OutgoingMessage {
   replaces?: string;
   /** Enquete: o JSON (`serializePoll`), cifrado junto com o corpo quando há cadeado. */
   poll?: string;
+  /** Mensagem em massa: o Spark e o Dino ignoram o elemento, o Fagulha marca a bolha. */
+  mass?: boolean;
 }
 
 const buildReplyElements = (reply?: OutgoingMessage["reply"]) => {
@@ -162,6 +168,7 @@ export const buildOutgoingMessage = ({
   attention,
   replaces,
   poll,
+  mass,
 }: OutgoingMessage) =>
   xml(
     "message",
@@ -170,6 +177,7 @@ export const buildOutgoingMessage = ({
     attention ? xml("attention", { xmlns: NS.ATTENTION }) : undefined,
     replaces ? xml("replace", { xmlns: NS.CORRECTION, id: replaces }) : undefined,
     poll === undefined ? undefined : xml("poll", { xmlns: NS.POLL }, poll),
+    mass ? xml("mass", { xmlns: NS.MASS }) : undefined,
     xml("origin-id", { xmlns: NS.SID, id }),
     xml("markable", { xmlns: NS.CHAT_MARKERS }),
     xml("request", { xmlns: NS.RECEIPTS }),
@@ -373,6 +381,7 @@ const readChatMessage = async (
   const forwardedFrom = readForward(el);
   const replaces = el.getChild("replace", NS.CORRECTION)?.attrs.id;
   const serverId = envelope.serverId ?? readServerId(el, conversationId, type);
+  const mass = !!el.getChild("mass", NS.MASS);
 
   const message: ChatMessage = {
     id:
@@ -391,6 +400,7 @@ const readChatMessage = async (
     ...(replyTo ? { replyTo } : {}),
     ...(forwardedFrom ? { forwardedFrom } : {}),
     ...(replaces ? { replaces } : {}),
+    ...(mass ? { mass } : {}),
     ...(envelope.carbon ? { carbon: true } : {}),
     ...(envelope.archivedAt ? { archivedAt: envelope.archivedAt } : {}),
   };

@@ -19,6 +19,8 @@ export const NS = {
   FORWARD_FROM: "urn:fagulha:forward:0",
   /** Nosso: enquete e voto (`@core/chat/poll`). */
   POLL: "urn:fagulha:poll:0",
+  /** Nosso: a mensagem saiu na mensagem em massa (`sendToMany`). */
+  MASS: "urn:fagulha:mass:0",
   /** XEP-0308: correção (edição) de mensagem. */
   CORRECTION: "urn:xmpp:message-correct:0",
   /** XEP-0444: reações com emoji. */

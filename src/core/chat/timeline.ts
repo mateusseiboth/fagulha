@@ -2,6 +2,7 @@
  * Linha do tempo da conversa: separador por dia e agrupamento de mensagens seguidas do mesmo
  * remetente (a bolha agrupada esconde nome e avatar repetidos).
  */
+import { hasTwinIn } from "@core/chat/messageTwins";
 import { bareJid } from "@core/xmpp/jid";
 import type { ChatMessage } from "@core/xmpp/stanzas/message";
 
@@ -26,18 +27,30 @@ const isSameGroup = (
   b.timestamp - a.timestamp <= GROUP_GAP_MS &&
   dayOf(a.timestamp) === dayOf(b.timestamp);
 
-const isLocalFile = (m: ChatMessage) => m.content.kind === "file";
+/** Arquivo de sessão anterior e histórico importado do Spark: não vêm do MAM, vêm deste computador. */
+const isLocalRecord = (m: ChatMessage) => m.content.kind === "file" || !!m.importedFrom;
 
 /**
- * Arquivo de sessão anterior não está no MAM: volta da lista local com a data original. Mais antigo
+ * Registro local não está no MAM: volta da lista deste computador com a data original. Mais antigo
  * que o histórico já carregado, ficaria no topo com um buraco até ele, e "Carregar mais antigas"
  * encheria o meio da lista sem mudar o topo. Fica escondido até o histórico alcançar a data dele.
  */
-export const withoutDetachedFiles = (messages: readonly ChatMessage[], complete: boolean) => {
-  const anchor = messages.find((m) => !isLocalFile(m));
+export const withoutDetachedRecords = (messages: readonly ChatMessage[], complete: boolean) => {
+  const anchor = messages.find((m) => !isLocalRecord(m));
   if (complete || !anchor) return messages;
-  return messages.filter((m) => !isLocalFile(m) || m.timestamp >= anchor.timestamp);
+  return messages.filter((m) => !isLocalRecord(m) || m.timestamp >= anchor.timestamp);
 };
+
+/**
+ * Dois arquivos importados da mesma conversa (o meu Spark e o do contato) trazem a mesma mensagem
+ * com horas um pouco diferentes: fica a primeira. A que o servidor já tinha nem chega a ser
+ * guardada (`withoutServerTwins` na importação).
+ */
+export const withoutImportedTwins = (messages: readonly ChatMessage[]) =>
+  messages.filter(
+    (m, i) =>
+      !m.importedFrom || !hasTwinIn(messages, m, (other, j) => !other.importedFrom || j < i),
+  );
 
 export const buildTimeline = (
   messages: readonly ChatMessage[],

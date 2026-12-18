@@ -11,6 +11,7 @@ mod spelling;
 mod idle;
 mod link_preview;
 mod socks5;
+mod spark;
 mod taskbar;
 mod thumbnails;
 mod transfers;
@@ -169,6 +170,7 @@ pub fn run() {
             app_log::write_log,
             link_preview::link_preview,
             thumbnails::image_thumbnail,
+            spark::pick_spark_transcripts,
         ])
         .setup(|app| {
             let hidden = std::env::args().any(|arg| arg == HIDDEN_ARG);

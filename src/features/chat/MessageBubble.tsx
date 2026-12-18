@@ -1,4 +1,4 @@
-import { Ban, Check, Forward, Lock, Pencil, Reply } from "lucide-react";
+import { Ban, Check, Forward, History, Lock, Megaphone, Pencil, Reply } from "lucide-react";
 import { memo, useState } from "react";
 import { formatMessageTime } from "@core/chat/preview";
 import type { ChatContent } from "@core/chat/chatContent";
@@ -70,6 +70,19 @@ const ForwardedLabel = ({ name, outgoing }: { name: string; outgoing: boolean })
   >
     <Forward className="size-3" />
     Encaminhada · de {name}
+  </p>
+);
+
+/** "Mensagem em massa" em cima do conteúdo: a mesma mensagem foi para várias pessoas. */
+const MassLabel = ({ outgoing }: { outgoing: boolean }) => (
+  <p
+    className={cn(
+      "mb-1 flex items-center gap-1 text-[11.5px] font-medium",
+      outgoing ? "text-white/80" : "text-ember-400",
+    )}
+  >
+    <Megaphone className="size-3" />
+    Mensagem em massa
   </p>
 );
 
@@ -204,6 +217,7 @@ export const MessageBubble = memo(
             {message.forwardedFrom && !retracted ? (
               <ForwardedLabel name={message.forwardedFrom.name} outgoing={outgoing && !bare} />
             ) : null}
+            {message.mass && !retracted ? <MassLabel outgoing={outgoing && !bare} /> : null}
             {retracted ? <RetractedNote /> : null}
             {!retracted && editing ? (
               <EditMessage message={message} onClose={() => setEditing(false)} />
@@ -218,6 +232,10 @@ export const MessageBubble = memo(
               {message.encrypted ? (
                 <Lock className="size-3 text-ember-400/80" aria-label="Cifrada" />
               ) : null}
+              {message.importedFrom ? (
+                <History className="size-3" aria-label="Importada do Spark" />
+              ) : null}
+              {message.importedFrom ? "Spark · " : ""}
               {edited ? "editada · " : ""}
               {formatMessageTime(message.timestamp)}
               {outgoing && message.type === "chat" ? <DeliveryTicks message={message} /> : null}

@@ -136,6 +136,8 @@ export interface SendRequest {
   forwardedFrom?: ForwardRef;
   /** Edição: a mensagem minha que este conteúdo troca. A resposta citada dela é mantida. */
   correct?: ChatMessage;
+  /** Parte de uma mensagem em massa. */
+  mass?: boolean;
 }
 
 const HISTORY_PAGE_SIZE = 50;
@@ -379,6 +381,7 @@ export const createXmppSession = (options: SessionOptions) => {
         // Buzz para quem não decifra (Spark) vai sem corpo: ele mostraria o texto do evento.
         ...(attention && !encrypt ? {} : { body }),
         attention,
+        ...(request.mass ? { mass: true } : {}),
         ...(replaces ? { replaces } : {}),
         ...(reply
           ? {
@@ -407,6 +410,7 @@ export const createXmppSession = (options: SessionOptions) => {
       ...(reply ? { replyTo: reply.ref } : {}),
       ...(replaces ? { replaces } : {}),
       ...(forward ? { forwardedFrom: forward } : {}),
+      ...(request.mass ? { mass: true } : {}),
     };
   };
 
@@ -509,7 +513,7 @@ export const createXmppSession = (options: SessionOptions) => {
 
   /** Uma página do arquivo do servidor (MAM). Sem `with` nem `room`, é o meu arquivo inteiro. */
   const queryArchive = async (
-    target: { with?: string; room?: string },
+    target: { with?: string; room?: string; start?: string; end?: string },
     before?: string,
     max = HISTORY_PAGE_SIZE,
   ) => {
@@ -604,6 +608,34 @@ export const createXmppSession = (options: SessionOptions) => {
   };
 
   /**
+   * Tudo o que o servidor guardou da conversa direta entre dois instantes, do mais novo para trás.
+   * É com isto que a importação do Spark descobre o que o servidor já tem.
+   */
+  const loadArchiveRange = async ({
+    jid,
+    start,
+    end,
+  }: {
+    jid: string;
+    start: number;
+    end: number;
+  }) => {
+    const target = {
+      with: jid,
+      start: new Date(start).toISOString(),
+      end: new Date(end).toISOString(),
+    };
+    const all: ChatMessage[] = [];
+    let before: string | undefined;
+    for (;;) {
+      const page = await queryArchive(target, before, ARCHIVE_PAGE_SIZE);
+      all.push(...page.messages);
+      if (page.complete || !page.first || page.messages.length === 0) return all;
+      before = page.first;
+    }
+  };
+
+  /**
    * Mensagens recentes de TODAS as conversas diretas, para montar a lista lateral ao entrar
    * (o Dino faz o mesmo). Para na página que o servidor disser que é a última.
    */
@@ -635,7 +667,7 @@ export const createXmppSession = (options: SessionOptions) => {
     const sent: ChatMessage[] = [];
     const failed: string[] = [];
     for (const jid of recipients)
-      await sendMessage({ conversationId: jid, kind: "direct", content }).then(
+      await sendMessage({ conversationId: jid, kind: "direct", content, mass: true }).then(
         (message) => void sent.push(message),
         () => void failed.push(jid),
       );
@@ -675,6 +707,7 @@ export const createXmppSession = (options: SessionOptions) => {
     loadLastMessages,
     loadOlder,
     loadArchivePage,
+    loadArchiveRange,
     sendToMany,
     publishPresence,
     joinRoom,

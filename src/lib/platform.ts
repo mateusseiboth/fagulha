@@ -20,6 +20,7 @@ import { check } from "@tauri-apps/plugin-updater";
 import { getVersion } from "@tauri-apps/api/app";
 import type { DownloadEvent } from "@core/update/updateProgress";
 import type { LinkPreview } from "@core/chat/linkPreview";
+import type { SparkTranscriptFile } from "@core/chat/sparkTranscript";
 const QUIT_EVENT = "fagulha://quit";
 const NOTIFICATION_CLICK_EVENT = "fagulha://notification-clicked";
 
@@ -158,6 +159,11 @@ export interface Platform {
   writeLog(tag: string, line: string): Promise<void>;
   /** Título, descrição e imagem da página (buscados pelo Rust). No navegador: nenhuma. */
   linkPreview(url: string): Promise<LinkPreview | undefined>;
+  /**
+   * Pergunta a pasta do histórico do Spark e devolve cada transcript `.xml` dela (e das subpastas).
+   * `undefined` se cancelou. Abre na pasta do Spark da conta, quando ela existe.
+   */
+  pickSparkTranscripts(account: string): Promise<SparkTranscriptFile[] | undefined>;
 }
 
 const currentOs = desktopOsOf(navigator.userAgent);
@@ -260,7 +266,28 @@ const createTauriPlatform = (): Platform => ({
   relaunch: () => relaunch(),
   writeLog: (tag, line) => invoke("write_log", { tag, line }),
   linkPreview: (url) => invoke<LinkPreview>("link_preview", { url }),
+  pickSparkTranscripts: async (account) =>
+    (await invoke<SparkTranscriptFile[] | null>("pick_spark_transcripts", { account })) ??
+    undefined,
 });
+
+const isSparkCandidate = (file: File) =>
+  /\.xml$/i.test(file.name) && !/_current\.xml$/i.test(file.name);
+
+/** No navegador: o seletor de pasta do HTML (`webkitdirectory`), lido na própria página. */
+const pickFolderInBrowser = () =>
+  new Promise<SparkTranscriptFile[] | undefined>((resolve) => {
+    const input = Object.assign(document.createElement("input"), { type: "file", multiple: true });
+    input.setAttribute("webkitdirectory", "");
+    input.addEventListener("cancel", () => resolve(undefined));
+    input.addEventListener("change", () => {
+      const files = [...(input.files ?? [])].filter(isSparkCandidate);
+      void Promise.all(files.map(async (f) => ({ name: f.name, text: await f.text() }))).then(
+        resolve,
+      );
+    });
+    input.click();
+  });
 
 /** No navegador a ociosidade é a da aba: serve para desenvolver a tela, não para produção. */
 const createBrowserPlatform = (): Platform => {
@@ -322,6 +349,7 @@ const createBrowserPlatform = (): Platform => {
     relaunch: async () => window.location.reload(),
     writeLog: async (tag, line) => console.info(`[${tag}] ${line}`),
     linkPreview: async () => undefined,
+    pickSparkTranscripts: pickFolderInBrowser,
   };
 };
 

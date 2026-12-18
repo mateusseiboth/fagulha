@@ -10,6 +10,8 @@ export interface MamQuery {
   room?: string;
   /** Id do servidor da mensagem mais antiga já carregada. Vazio = página mais recente. */
   before?: string;
+  /** Só o que o servidor arquivou A PARTIR deste instante (ISO). */
+  start?: string;
   /** Só o que o servidor arquivou ATÉ este instante (ISO). Serve para atravessar rajadas. */
   end?: string;
   max: number;
@@ -30,6 +32,7 @@ export const buildMamQuery = (q: MamQuery) =>
         { xmlns: NS.DATA_FORMS, type: "submit" },
         field("FORM_TYPE", NS.MAM, "hidden"),
         q.with ? field("with", q.with) : undefined,
+        q.start ? field("start", q.start) : undefined,
         q.end ? field("end", q.end) : undefined,
       ),
       xml(

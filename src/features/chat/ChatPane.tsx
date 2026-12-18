@@ -13,6 +13,7 @@ import { useSelecting } from "@stores/useForwardStore";
 import { MessageList } from "@features/chat/MessageList";
 import { useMarkDisplayed } from "@features/chat/useMarkDisplayed";
 import { useFileHistory } from "@features/transfer/useFileHistory";
+import { SPARK_HISTORY_KEY, useSparkHistory } from "@features/spark/useSparkHistory";
 import { GalleryPanel } from "@features/gallery/GalleryPanel";
 import { ConversationSearch } from "@features/search/ConversationSearch";
 import { useSearchShortcut } from "@features/search/useSearchShortcut";
@@ -62,6 +63,8 @@ const useTrimOnLeave = (activeId: string | undefined) => {
       if (!activeId) return;
       useChatStore.getState().trimConversation(activeId, KEEP_WHEN_HIDDEN);
       queryClient.removeQueries({ queryKey: ["history", activeId] });
+      // A volta para a conversa recoloca o importado que o corte tirou da memória.
+      queryClient.removeQueries({ queryKey: [SPARK_HISTORY_KEY, activeId] });
     },
     [activeId, queryClient],
   );
@@ -133,6 +136,7 @@ export const ChatPane = () => {
   const { dragging, handlers } = useFileDrop(activeId);
   useMarkDisplayed(activeId ?? "");
   useFileHistory(activeId);
+  useSparkHistory(activeId);
   useTrimOnLeave(activeId);
   useSearchShortcut();
   useEscapeToClose(closeOneStep);

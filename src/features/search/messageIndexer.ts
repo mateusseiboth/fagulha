@@ -67,6 +67,12 @@ const flush = async () => {
   await refreshTotal();
 };
 
+/** Entrada direta no índice, fora da store (histórico importado do Spark). */
+export const indexMessages = async (messages: readonly ChatMessage[]) => {
+  await (await currentDb()).put(entriesOf(messages));
+  await refreshTotal();
+};
+
 // ── Histórico ────────────────────────────────────────────────────────────────────
 
 const pause = () => new Promise((resolve) => setTimeout(resolve, PAGE_PAUSE_MS));

@@ -1,7 +1,12 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Loader2 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
-import { buildTimeline, withoutDetachedFiles, type TimelineItem } from "@core/chat/timeline";
+import {
+  buildTimeline,
+  withoutDetachedRecords,
+  withoutImportedTwins,
+  type TimelineItem,
+} from "@core/chat/timeline";
 import type { ConversationKind } from "@core/encryption/encryptionPolicy";
 import { useChatStore } from "@stores/useChatStore";
 import { useUiStore } from "@stores/useUiStore";
@@ -102,7 +107,7 @@ export const MessageList = ({
   const messages = useChatStore((s) => s.messages[conversationId] ?? EMPTY);
   const complete = useChatStore((s) => s.historyComplete[conversationId] === true);
   const items = useMemo(
-    () => buildTimeline(withoutDetachedFiles(messages, complete)),
+    () => buildTimeline(withoutDetachedRecords(withoutImportedTwins(messages), complete)),
     [messages, complete],
   );
   const history = useHistory(conversationId, kind);
