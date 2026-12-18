@@ -45,6 +45,8 @@ zbus = "5"
 notify-rust = "4"
 # Cache do WebKit (`webview_memory`). Mesma versão do wry.
 webkit2gtk = "3.1"
+# `malloc_trim` depois de gerar miniatura (`thumbnails`).
+libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 tauri-winrt-notification = "0.8"

@@ -72,6 +72,15 @@ fn save_thumbnail(source: &Path, dir: &Path) -> Result<PathBuf, String> {
     Ok(target)
 }
 
+/// A imagem decodificada (7,6 MB num print grande) é liberada, mas o glibc guarda a memória na
+/// arena da thread em vez de devolver ao sistema: sem isto o processo crescia ~45 MB.
+fn release_decoded_memory() {
+    #[cfg(target_os = "linux")]
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}
+
 /// Miniatura já gerada antes: não decodifica de novo.
 fn cached(dir: &Path, source: &Path) -> Option<PathBuf> {
     let name = thumbnail_name(source).ok()?;
@@ -89,7 +98,11 @@ pub async fn image_thumbnail(app: AppHandle, sent: State<'_, SentFiles>, path: S
         .join("miniaturas");
     let thumb = tauri::async_runtime::spawn_blocking(move || match cached(&dir, &source) {
         Some(found) => Ok(found),
-        None => save_thumbnail(&source, &dir),
+        None => {
+            let saved = save_thumbnail(&source, &dir);
+            release_decoded_memory();
+            saved
+        }
     })
     .await
     .map_err(|e| format!("erro ao gerar a miniatura: {e}"))??;

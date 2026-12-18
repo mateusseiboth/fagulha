@@ -1095,6 +1095,7 @@ dependencies = [
  "if-addrs",
  "image",
  "keyring",
+ "libc",
  "notify-rust",
  "percent-encoding",
  "regex",
