@@ -7,7 +7,7 @@ import { useComposerStore } from "@stores/useComposerStore";
 import { useChatStore } from "@stores/useChatStore";
 import { ChatHeader } from "@features/chat/ChatHeader";
 import { Composer } from "@features/chat/Composer";
-import { ForwardBar } from "@features/chat/ForwardBar";
+import { SelectionBar } from "@features/chat/SelectionBar";
 import { ForwardDialog } from "@features/chat/ForwardDialog";
 import { useSelecting } from "@stores/useForwardStore";
 import { MessageList } from "@features/chat/MessageList";
@@ -155,7 +155,7 @@ export const ChatPane = () => {
         ) : null}
         <MessageList key={`lista-${activeId}`} conversationId={activeId} kind={kind} />
         {selecting ? (
-          <ForwardBar />
+          <SelectionBar />
         ) : (
           <Composer key={`composer-${activeId}`} conversationId={activeId} kind={kind} />
         )}

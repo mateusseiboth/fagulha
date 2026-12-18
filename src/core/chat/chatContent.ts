@@ -3,6 +3,7 @@
  * Arquivo não viaja no corpo (vai por SI + IBB), por isso não faz parte de `MessageContent`.
  */
 import type { MessageContent } from "@core/dino/dinoContent";
+import type { PollContent } from "@core/chat/poll";
 
 export interface FileContent {
   kind: "file";
@@ -12,4 +13,5 @@ export interface FileContent {
   mime: string;
 }
 
-export type ChatContent = MessageContent | FileContent;
+/** Enquete: corpo legível para quem não entende e o `<poll>` para o Fagulha (`@core/chat/poll`). */
+export type ChatContent = MessageContent | FileContent | PollContent;

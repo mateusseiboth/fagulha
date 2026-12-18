@@ -20,8 +20,8 @@ const sendOne = async (message: ChatMessage, destination: ForwardDestination) =>
   const session = getSession();
   if (!session) throw new OfflineError();
   const content = message.content;
-  // Arquivo não se encaminha (a seleção já tira); o guarda só estreita o tipo.
-  if (content.kind === "file") return;
+  // Arquivo e enquete não se encaminham (a seleção já tira); o guarda só estreita o tipo.
+  if (content.kind === "file" || content.kind === "poll") return;
   const me = useAccountStore.getState().me ?? "";
   const sent = await session.sendMessage({
     conversationId: destination.id,

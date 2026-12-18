@@ -3,6 +3,7 @@ import { useMutation } from "@tanstack/react-query";
 import type { MessageContent } from "@core/dino/dinoContent";
 import type { ClientFamily, ConversationKind } from "@core/encryption/encryptionPolicy";
 import type { ChatMessage } from "@core/xmpp/stanzas/message";
+import type { PollContent } from "@core/chat/poll";
 import { useChatStore } from "@stores/useChatStore";
 import { playEffects } from "@features/effects/playEffects";
 import { getSession } from "@features/xmpp/xmppRuntime";
@@ -66,6 +67,28 @@ export const useReactToMessage = () =>
     mutationFn: async ({ message, emojis }: { message: ChatMessage; emojis: string[] }) => {
       const reaction = await requireSession().sendReaction(message, emojis);
       useChatStore.getState().applyReaction(reaction);
+    },
+  });
+
+export const useSendPoll = () =>
+  useMutation({
+    mutationFn: async (request: {
+      conversationId: string;
+      kind: ConversationKind;
+      poll: PollContent;
+    }) => {
+      const message = await requireSession().sendPoll(request);
+      useChatStore.getState().addMessages([message]);
+      return message;
+    },
+  });
+
+/** Troca o meu voto na enquete. A lista inteira das opções vai junto. */
+export const useVoteInPoll = () =>
+  useMutation({
+    mutationFn: async ({ message, options }: { message: ChatMessage; options: string[] }) => {
+      const vote = await requireSession().sendVote(message, options);
+      useChatStore.getState().applyVote(vote);
     },
   });
 

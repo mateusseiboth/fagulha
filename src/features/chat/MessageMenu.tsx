@@ -1,4 +1,12 @@
-import { BellRing, MoreHorizontal, SmilePlus, Star, StarOff, Trash2 } from "lucide-react";
+import {
+  BellRing,
+  ListChecks,
+  MoreHorizontal,
+  SmilePlus,
+  Star,
+  StarOff,
+  Trash2,
+} from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import { isRetractable, myEmojis, QUICK_REACTIONS, toggleEmoji } from "@core/chat/messageReactions";
 import { REMINDER_OPTIONS } from "@core/chat/reminders";
@@ -10,6 +18,7 @@ import { cn } from "@lib/cn";
 import { useDismiss } from "@hooks/useDismiss";
 import { useChatStore } from "@stores/useChatStore";
 import { useIsSaved, useSavedStore } from "@stores/useSavedStore";
+import { useForwardStore } from "@stores/useForwardStore";
 import { useReactToMessage, useRetractMessage } from "@features/chat/useSendMessage";
 
 const ACTION_BUTTON =
@@ -77,6 +86,11 @@ const useMenuItems = (message: ChatMessage, onRetract: () => void): MenuItem[] =
       label: saved ? "Tirar das salvas" : "Salvar mensagem",
       icon: saved ? <StarOff className="size-4" /> : <Star className="size-4" />,
       onSelect: () => toggleSaved(message),
+    },
+    {
+      label: "Selecionar mensagens",
+      icon: <ListChecks className="size-4" />,
+      onSelect: () => useForwardStore.getState().start(message.conversationId, message.id),
     },
     ...REMINDER_OPTIONS.map((option) => ({
       label: `Lembrar ${option.label.toLocaleLowerCase("pt-BR")}`,

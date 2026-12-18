@@ -20,6 +20,7 @@ const PREVIEW_BY_KIND: {
   sticker: () => "Figurinha",
   event: (c) => EVENT_PREVIEW[c.event],
   file: (c) => `📎 ${c.name}`,
+  poll: (c) => `📊 ${c.question}`,
 };
 
 export const previewOf = (content: ChatContent) =>

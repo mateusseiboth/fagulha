@@ -1,4 +1,7 @@
-/** Seleção de mensagens para encaminhar (chat da empresa). Vale só na conversa onde começou. */
+/**
+ * Mensagens marcadas no chat da empresa (copiar, apagar e encaminhar várias). Vale só na conversa
+ * onde começou.
+ */
 import { create } from "zustand";
 
 interface ForwardStore {

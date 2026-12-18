@@ -7,6 +7,7 @@ import {
   CheckCheck,
   Forward,
   Images,
+  ListChecks,
   LogOut,
   Search,
   Users,
@@ -31,6 +32,13 @@ import { ContextMenu } from "@components/ui/ContextMenu";
 import { cn } from "@lib/cn";
 import { copyIdProps, useCopyWithSender } from "@hooks/useCopyWithSender";
 import { useEscapeToClose } from "@hooks/useEscapeToClose";
+import { useListSelection, type ListSelection } from "@hooks/useListSelection";
+import { useJumpToBottom } from "@hooks/useJumpToBottom";
+import { JumpToBottomButton } from "@features/chat/JumpToBottomButton";
+import {
+  ConversationSelectionBar,
+  SelectionMark,
+} from "@features/sidebar/ConversationSelectionBar";
 import { platform } from "@lib/platform";
 import { useComposerStore } from "@stores/useComposerStore";
 import { useProviderStore } from "@stores/useProviderStore";
@@ -72,6 +80,11 @@ const previewOf = (m?: SidecarMessage) =>
   m?.text ?? m?.media?.caption ?? (m?.media ? MEDIA_LABEL[m.media.kind] : "");
 
 const titleOf = (chat: SidecarChat) => chat.title || "Sem nome";
+
+const isIncoming = (message: SidecarMessage) => !message.fromMe;
+
+/** Quanto tempo a mensagem citada fica destacada depois do clique na citação. */
+const JUMP_HIGHLIGHT_MS = 4000;
 
 /** Mensagem como ela vai para a área de transferência quando a cópia passa por várias. */
 const toCopiedMessage = (
@@ -122,8 +135,12 @@ const groupReactions = (message: SidecarMessage) =>
 
 // ── Lista lateral ────────────────────────────────────────────────────────────────
 
-/** Botão direito na conversa: arquivar ou desarquivar na conta. */
-const useArchiveMenu = (provider: ExternalProvider, chat: SidecarChat) => {
+/** Botão direito na conversa: arquivar ou desarquivar na conta, ou selecionar várias. */
+const useArchiveMenu = (
+  provider: ExternalProvider,
+  chat: SidecarChat,
+  onSelectMany: () => void,
+) => {
   const [position, setPosition] = useState<{ x: number; y: number }>();
   const close = useCallback(() => setPosition(undefined), []);
   const open = (event: MouseEvent) => {
@@ -141,27 +158,44 @@ const useArchiveMenu = (provider: ExternalProvider, chat: SidecarChat) => {
           icon: archived ? <ArchiveRestore className="size-4" /> : <Archive className="size-4" />,
           onSelect: () => void archiveProviderChat(provider, chat.id, !archived),
         },
+        {
+          label: "Selecionar conversas",
+          icon: <ListChecks className="size-4" />,
+          onSelect: onSelectMany,
+        },
       ]}
     />
   ) : null;
   return { open, menu };
 };
 
-const ChatItem = ({ provider, chat }: { provider: ExternalProvider; chat: SidecarChat }) => {
+const ChatItem = ({
+  provider,
+  chat,
+  selection,
+}: {
+  provider: ExternalProvider;
+  chat: SidecarChat;
+  selection: ListSelection;
+}) => {
   const active = useProviderStore((s) => s.activeChat[provider] === chat.id);
   const status = useContactStatus(provider, chat);
   const open = useProviderStore((s) => s.openChat);
-  const archiveMenu = useArchiveMenu(provider, chat);
+  const archiveMenu = useArchiveMenu(provider, chat, () => selection.start(chat.id));
+  const checked = selection.selected.has(chat.id);
+  const onClick = () => (selection.selecting ? selection.toggle(chat.id) : open(provider, chat.id));
   return (
     <>
       <button
-        onClick={() => open(provider, chat.id)}
+        onClick={onClick}
         onContextMenu={archiveMenu.open}
         className={cn(
           "flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors hover:bg-ink-800",
           active && "bg-gradient-to-r from-brand-500/15 to-transparent",
+          checked && "bg-brand-500/10",
         )}
       >
+        {selection.selecting ? <SelectionMark checked={checked} /> : null}
         <ProviderAvatar provider={provider} chat={chat} />
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline justify-between gap-2">
@@ -214,10 +248,12 @@ const VirtualChats = ({
   provider,
   chats,
   scrollElement,
+  selection,
 }: {
   provider: ExternalProvider;
   chats: SidecarChat[];
   scrollElement: HTMLDivElement | null;
+  selection: ListSelection;
 }) => {
   // oxlint-disable-next-line react/incompatible-library -- sem React Compiler; ver MessageList
   const virtualizer = useVirtualizer({
@@ -238,7 +274,7 @@ const VirtualChats = ({
             className="absolute top-0 left-0 w-full"
             style={{ transform: `translateY(${row.start}px)`, height: row.size }}
           >
-            <ChatItem provider={provider} chat={chat} />
+            <ChatItem provider={provider} chat={chat} selection={selection} />
           </div>
         );
       })}
@@ -264,6 +300,17 @@ const ChatList = ({ provider }: { provider: ExternalProvider }) => {
     );
   const archived = matching.filter((c) => c.archived);
   const visible = matching.filter((c) => !!c.archived === showArchived);
+  const selection = useListSelection();
+  const selectedIds = [...selection.selected];
+  // Todas já arquivadas: a ação é desarquivar.
+  const action =
+    selectedIds.length > 0 && selectedIds.every((id) => chats[id]?.archived)
+      ? "unarchive"
+      : "archive";
+  const applySelection = () => {
+    selectedIds.forEach((id) => void archiveProviderChat(provider, id, action === "archive"));
+    selection.cancel();
+  };
 
   return (
     <aside className="flex w-[320px] shrink-0 flex-col border-r border-ink-800 bg-ink-900">
@@ -285,6 +332,14 @@ const ChatList = ({ provider }: { provider: ExternalProvider }) => {
         />
       </div>
       <div ref={setListElement} className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+        {selection.selecting ? (
+          <ConversationSelectionBar
+            count={selectedIds.length}
+            action={action}
+            onAction={applySelection}
+            onCancel={selection.cancel}
+          />
+        ) : null}
         {archived.length > 0 ? (
           <button
             onClick={() => setShowArchived((v) => !v)}
@@ -302,7 +357,12 @@ const ChatList = ({ provider }: { provider: ExternalProvider }) => {
             As conversas aparecem aqui conforme chegam.
           </p>
         ) : null}
-        <VirtualChats provider={provider} chats={visible} scrollElement={listElement} />
+        <VirtualChats
+          provider={provider}
+          chats={visible}
+          scrollElement={listElement}
+          selection={selection}
+        />
       </div>
     </aside>
   );
@@ -318,12 +378,14 @@ const Bubble = ({
   group,
   focused,
   onReply,
+  onJump,
 }: {
   provider: ExternalProvider;
   message: SidecarMessage;
   group: boolean;
   focused: boolean;
   onReply: () => void;
+  onJump: () => void;
 }) => {
   const bare = !!message.media && BARE_KINDS.has(message.media.kind) && !message.text;
   const [editing, setEditing] = useState(false);
@@ -361,16 +423,19 @@ const Bubble = ({
           )}
         >
           {message.replyTo ? (
-            <div
+            <button
+              type="button"
+              title="Ir para a mensagem"
+              onClick={onJump}
               className={cn(
-                "mb-1.5 rounded-lg border-l-2 px-2.5 py-1 text-xs",
+                "mb-1.5 block w-full cursor-pointer rounded-lg border-l-2 px-2.5 py-1 text-left text-xs hover:brightness-110",
                 message.fromMe
                   ? "border-white/60 bg-well"
                   : "border-brand-400 bg-well text-ink-300",
               )}
             >
               <p className="line-clamp-2">{message.replyTo.text ?? "Mensagem respondida"}</p>
-            </div>
+            </button>
           ) : null}
           {message.forwarded ? (
             <p className="mb-1 flex items-center gap-1 text-[11px] italic opacity-70">
@@ -648,6 +713,23 @@ const Conversation = ({ provider, chat }: { provider: ExternalProvider; chat: Si
     document.getElementById(`pm-${focusId}`)?.scrollIntoView({ block: "center" });
   }, [focusId]);
 
+  // Clique na citação: puxa o histórico até a original aparecer, rola até ela e destaca um pouco.
+  const [jumpId, setJumpId] = useState<string>();
+  const jumpLoaded = !!jumpId && messages.some((m) => m.id === jumpId);
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = history;
+  useEffect(() => {
+    if (!jumpId || jumpLoaded || isFetchingNextPage || !hasNextPage) return;
+    void fetchNextPage();
+  }, [jumpId, jumpLoaded, hasNextPage, isFetchingNextPage, fetchNextPage]);
+  useEffect(() => {
+    if (!jumpId || !jumpLoaded) return;
+    stickToBottom.current = false;
+    document.getElementById(`pm-${jumpId}`)?.scrollIntoView({ block: "center" });
+    const timer = window.setTimeout(() => setJumpId(undefined), JUMP_HIGHLIGHT_MS);
+    return () => window.clearTimeout(timer);
+  }, [jumpId, jumpLoaded]);
+  const highlightId = jumpLoaded ? jumpId : focusId;
+
   // Arrastar do sistema: o evento nativo entrega o caminho; vai para a bandeja desta conversa.
   useEffect(
     () =>
@@ -660,10 +742,17 @@ const Conversation = ({ provider, chat }: { provider: ExternalProvider; chat: Si
     [provider, chat.id],
   );
 
+  const jump = useJumpToBottom(messages, isIncoming);
+  const goToEnd = () => {
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  };
+
   const onScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
     stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    jump.onPosition(stickToBottom.current);
     if (el.scrollTop < 200 && history.hasNextPage && !history.isFetchingNextPage)
       void history.fetchNextPage();
   };
@@ -712,25 +801,29 @@ const Conversation = ({ provider, chat }: { provider: ExternalProvider; chat: Si
             onClose={() => setSearchOpen(false)}
           />
         ) : null}
-        <div
-          ref={scrollRef}
-          onScroll={onScroll}
-          onCopy={onCopy}
-          className="min-h-0 flex-1 overflow-y-auto py-4"
-        >
-          {history.isFetchingNextPage ? (
-            <p className="py-2 text-center text-xs text-ink-500">Buscando mensagens antigas</p>
-          ) : null}
-          {messages.map((m) => (
-            <Bubble
-              key={m.id}
-              provider={provider}
-              message={m}
-              group={group}
-              focused={focusId === m.id}
-              onReply={() => setReplyTo(m)}
-            />
-          ))}
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <div
+            ref={scrollRef}
+            onScroll={onScroll}
+            onCopy={onCopy}
+            className="min-h-0 flex-1 overflow-y-auto py-4"
+          >
+            {history.isFetchingNextPage ? (
+              <p className="py-2 text-center text-xs text-ink-500">Buscando mensagens antigas</p>
+            ) : null}
+            {messages.map((m) => (
+              <Bubble
+                key={m.id}
+                provider={provider}
+                message={m}
+                group={group}
+                focused={highlightId === m.id}
+                onReply={() => setReplyTo(m)}
+                onJump={() => m.replyTo && setJumpId(m.replyTo.id)}
+              />
+            ))}
+          </div>
+          {jump.away ? <JumpToBottomButton count={jump.newCount} onClick={goToEnd} /> : null}
         </div>
         <ProviderComposer
           key={chat.id}

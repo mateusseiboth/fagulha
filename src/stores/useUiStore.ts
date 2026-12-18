@@ -13,7 +13,10 @@ interface UiStore {
   massMessageOpen: boolean;
   galleryOpen: boolean;
   searchOpen: boolean;
-  /** Mensagem que a busca quer mostrar: a lista rola até ela e destaca. */
+  /**
+   * Mensagem que a busca (ou a citação de uma resposta) quer mostrar: a lista rola até ela e
+   * destaca. Pode ser o id da stanza ou o do servidor (a resposta na sala cita o da sala).
+   */
   focusMessageId?: string;
   /** JID do contato com a ficha aberta. */
   contactCard?: string;

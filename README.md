@@ -62,8 +62,16 @@ Mensageiro desktop (Windows e Linux) para o Openfire da empresa, compatível com
   galeria) e por fim a conversa, voltando para a tela vazia; **Arquivar** (botão direito na
   conversa) tira a conversa da lista até chegar mensagem nova, com a seção "Arquivadas" no topo (a
   busca acha as arquivadas também). No WhatsApp e no Telegram o arquivar vale na conta e o celular
-  acompanha. **Copiar** uma seleção que passa por várias mensagens leva `[hora, data] Nome:` em
-  cada linha.
+  acompanha. "Selecionar conversas" (botão direito) arquiva várias de uma vez; abrir uma arquivada
+  não a desarquiva, só mensagem nova. **Copiar** uma seleção que passa por várias mensagens leva
+  `[hora, data] Nome:` em cada linha.
+- **Clicar na citação** de uma resposta vai até a mensagem original (busca o histórico se precisar)
+  e **botão de descer** com quantas chegaram enquanto você lia mais acima, nas três abas.
+- **Selecionar mensagens** (três pontos ou o botão de encaminhar): copiar todas com remetente,
+  apagar para todos (se todas forem suas) ou encaminhar.
+- **Enquete** (botão de gráfico no campo de mensagem), em conversa direta ou sala: escolha única
+  ou várias respostas, votos ao vivo e quem votou ao passar o mouse. Dino e Spark recebem a
+  pergunta e as opções como texto.
 - **Corretor ortográfico em português**, igual no Linux e no Windows, com o dicionário dentro do app
   (VERO, o pt_BR do LibreOffice): sublinha a palavra errada, acentua sozinho no espaço quando só
   existe uma forma acentuada ("nao" vira "não"; Backspace logo depois desfaz) e mostra sugestões e

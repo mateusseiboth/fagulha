@@ -2,6 +2,7 @@ import {
   Archive,
   ArchiveRestore,
   ArrowLeft,
+  ListChecks,
   Lock,
   MessageSquarePlus,
   Pin,
@@ -21,6 +22,11 @@ import { useContactClients } from "@features/sidebar/useContactClients";
 import { useChatStore } from "@stores/useChatStore";
 import { useUiStore } from "@stores/useUiStore";
 import { matchesSearch, useConversationTitle } from "@features/sidebar/useConversationTitle";
+import {
+  ConversationSelectionBar,
+  SelectionMark,
+} from "@features/sidebar/ConversationSelectionBar";
+import { useListSelection, type ListSelection } from "@hooks/useListSelection";
 
 const usePreview = (last: ChatMessage | undefined) => {
   const retracted = useChatStore((s) => !!last && isRetracted(s.retractions, last));
@@ -29,8 +35,8 @@ const usePreview = (last: ChatMessage | undefined) => {
   return `${prefix}${retracted ? "Mensagem apagada" : previewOf(last.content)}`;
 };
 
-/** Botão direito na conversa: fixar no topo e arquivar. */
-const useConversationMenu = (id: string) => {
+/** Botão direito na conversa: fixar no topo, arquivar e selecionar várias. */
+const useConversationMenu = (id: string, onSelectMany: () => void) => {
   const pinned = useChatStore((s) => !!s.pinned[id]);
   const archived = useChatStore((s) => s.archived[id] !== undefined);
   const togglePin = useChatStore((s) => s.togglePin);
@@ -56,7 +62,12 @@ const useConversationMenu = (id: string) => {
         {
           label: archived ? "Desarquivar" : "Arquivar",
           icon: archived ? <ArchiveRestore className="size-4" /> : <Archive className="size-4" />,
-          onSelect: () => (archived ? unarchive(id) : archive(id)),
+          onSelect: () => (archived ? unarchive([id]) : archive([id])),
+        },
+        {
+          label: "Selecionar conversas",
+          icon: <ListChecks className="size-4" />,
+          onSelect: onSelectMany,
         },
       ]}
     />
@@ -64,7 +75,13 @@ const useConversationMenu = (id: string) => {
   return { pinned, open, menu };
 };
 
-const ConversationItem = ({ conversation }: { conversation: Conversation }) => {
+const ConversationItem = ({
+  conversation,
+  selection,
+}: {
+  conversation: Conversation;
+  selection: ListSelection;
+}) => {
   const title = useConversationTitle(conversation.id);
   const active = useChatStore((s) => s.activeId === conversation.id);
   const clients = useContactClients(conversation.id);
@@ -75,18 +92,25 @@ const ConversationItem = ({ conversation }: { conversation: Conversation }) => {
   const open = useChatStore((s) => s.openConversation);
   const last = conversation.lastMessage;
   const preview = usePreview(last);
-  const menu = useConversationMenu(conversation.id);
+  const menu = useConversationMenu(conversation.id, () => selection.start(conversation.id));
+  const checked = selection.selected.has(conversation.id);
+  const onClick = () =>
+    selection.selecting
+      ? selection.toggle(conversation.id)
+      : open(conversation.id, conversation.kind);
 
   return (
     <>
       <button
-        onClick={() => open(conversation.id, conversation.kind)}
+        onClick={onClick}
         onContextMenu={menu.open}
         className={cn(
           "flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition-colors hover:bg-ink-800",
           active && "bg-gradient-to-r from-brand-500/15 to-transparent hover:from-brand-500/20",
+          checked && "bg-brand-500/10",
         )}
       >
+        {selection.selecting ? <SelectionMark checked={checked} /> : null}
         <Avatar
           jid={conversation.id}
           clients={clients}
@@ -167,6 +191,17 @@ export const ConversationList = () => {
   const visible = search.trim()
     ? matching
     : matching.filter((c) => (archivedAt[c.id] !== undefined) === inArchive);
+  const selection = useListSelection();
+  const selectedIds = [...selection.selected];
+  // Todas já arquivadas: a ação é desarquivar.
+  const action =
+    selectedIds.length > 0 && selectedIds.every((id) => archivedAt[id] !== undefined)
+      ? "unarchive"
+      : "archive";
+  const applySelection = () => {
+    useChatStore.getState()[action](selectedIds);
+    selection.cancel();
+  };
 
   if (conversations.length === 0)
     return (
@@ -184,6 +219,14 @@ export const ConversationList = () => {
 
   return (
     <div className="flex flex-col gap-0.5">
+      {selection.selecting ? (
+        <ConversationSelectionBar
+          count={selectedIds.length}
+          action={action}
+          onAction={applySelection}
+          onCancel={selection.cancel}
+        />
+      ) : null}
       {archived.length > 0 && !search.trim() ? (
         <ArchivedToggle
           open={inArchive}
@@ -192,7 +235,7 @@ export const ConversationList = () => {
         />
       ) : null}
       {visible.map((c) => (
-        <ConversationItem key={c.id} conversation={c} />
+        <ConversationItem key={c.id} conversation={c} selection={selection} />
       ))}
     </div>
   );

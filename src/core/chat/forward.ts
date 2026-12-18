@@ -7,12 +7,14 @@ import type { ChatMessage, ForwardRef } from "@core/xmpp/stanzas/message";
 
 export const buildForwardFallback = (name: string) => `Encaminhada de ${name}:\n`;
 
-/** Efeito não faz sentido encaminhar; arquivo não se encaminha (decisão do dono). */
+/** Efeito não faz sentido encaminhar; arquivo não se encaminha (decisão do dono); enquete também não. */
 const FORWARDABLE: Record<ChatContent["kind"], boolean> = {
   text: true,
   sticker: true,
   event: false,
   file: false,
+  // Os votos ficam presos à enquete original: uma cópia começaria zerada.
+  poll: false,
 };
 
 export const isForwardable = (message: ChatMessage) => FORWARDABLE[message.content.kind];

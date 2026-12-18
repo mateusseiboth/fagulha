@@ -30,6 +30,7 @@ const makeSink = () => {
     onDeliveryError: noop,
     onReaction: noop,
     onRetraction: noop,
+    onVote: noop,
     onFileOffer: mock(noop),
     onFileProgress: mock(noop),
     onFileReceived: mock(noop),

@@ -10,6 +10,9 @@ import { useHistory } from "@features/chat/useHistory";
 import { TypingIndicator } from "@features/chat/TypingIndicator";
 import { toCopiedMessage } from "@features/chat/copiedMessage";
 import { copyIdProps, useCopyWithSender } from "@hooks/useCopyWithSender";
+import { useJumpToBottom } from "@hooks/useJumpToBottom";
+import { JumpToBottomButton } from "@features/chat/JumpToBottomButton";
+import type { ChatMessage } from "@core/xmpp/stanzas/message";
 
 const EMPTY: never[] = [];
 const NEAR_BOTTOM_PX = 120;
@@ -33,6 +36,12 @@ const TIMELINE_VIEWS: {
 
 /** Só a linha de mensagem entra na cópia com remetente (o separador de dia fica de fora). */
 const copyPropsOf = (item: TimelineItem) => (item.kind === "message" ? copyIdProps(item.key) : {});
+
+/** A citação da resposta na sala aponta para o id da sala (`serverId`), não o da stanza. */
+const isFocusOf = (item: TimelineItem, id: string) =>
+  item.key === id || (item.kind === "message" && item.message.serverId === id);
+
+const isIncoming = (message: ChatMessage) => message.direction === "in";
 
 const renderItem = (item: TimelineItem) =>
   (TIMELINE_VIEWS[item.kind] as (i: TimelineItem) => React.ReactNode)(item);
@@ -140,17 +149,16 @@ export const MessageList = ({
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = history;
   useEffect(() => {
     if (!focusId || !hasNextPage || isFetchingNextPage) return;
-    if (items.some((i) => i.key === focusId)) return;
+    if (items.some((i) => isFocusOf(i, focusId))) return;
     void fetchNextPage();
   }, [focusId, items, hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   // A busca escolheu uma mensagem: rola até ela, no meio da tela.
+  const focusIndex = focusId ? items.findIndex((i) => isFocusOf(i, focusId)) : -1;
   useEffect(() => {
-    if (!focusId) return;
-    const index = items.findIndex((i) => i.key === focusId);
-    if (index < 0) return;
-    virtualizer.scrollToIndex(index, { align: "center" });
-  }, [focusId, items, virtualizer]);
+    if (focusIndex < 0) return;
+    virtualizer.scrollToIndex(focusIndex, { align: "center" });
+  }, [focusIndex, virtualizer]);
 
   // O balão de "digitando" aparece no fim: quem já estava embaixo continua vendo.
   useEffect(() => {
@@ -159,44 +167,55 @@ export const MessageList = ({
     el.scrollTop = el.scrollHeight;
   }, [typing, virtualizer]);
 
+  const jump = useJumpToBottom(messages, isIncoming);
+  const goToEnd = () => {
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+    virtualizer.scrollToEnd();
+  };
+
   const onScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
+    jump.onPosition(virtualizer.isAtEnd(NEAR_BOTTOM_PX));
     if (el.scrollTop < LOAD_MORE_PX && history.hasNextPage && !history.isFetchingNextPage)
       void history.fetchNextPage();
   };
 
   return (
-    <div
-      ref={scrollRef}
-      onScroll={onScroll}
-      onCopy={onCopy}
-      className="min-h-0 flex-1 overflow-y-auto"
-    >
-      <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
-        <HistoryTop
-          loading={history.isFetching}
-          hasMore={!!history.hasNextPage}
-          onLoad={() => void history.fetchNextPage()}
-        />
-        {virtualizer.getVirtualItems().map((row) => {
-          const item = items[row.index];
-          if (!item) return null;
-          return (
-            <div
-              key={row.key}
-              data-index={row.index}
-              {...copyPropsOf(item)}
-              ref={virtualizer.measureElement}
-              className="absolute top-0 left-0 w-full"
-              style={{ transform: `translateY(${row.start}px)` }}
-            >
-              {renderItem(item)}
-            </div>
-          );
-        })}
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <div
+        ref={scrollRef}
+        onScroll={onScroll}
+        onCopy={onCopy}
+        className="min-h-0 flex-1 overflow-y-auto"
+      >
+        <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
+          <HistoryTop
+            loading={history.isFetching}
+            hasMore={!!history.hasNextPage}
+            onLoad={() => void history.fetchNextPage()}
+          />
+          {virtualizer.getVirtualItems().map((row) => {
+            const item = items[row.index];
+            if (!item) return null;
+            return (
+              <div
+                key={row.key}
+                data-index={row.index}
+                {...copyPropsOf(item)}
+                ref={virtualizer.measureElement}
+                className="absolute top-0 left-0 w-full"
+                style={{ transform: `translateY(${row.start}px)` }}
+              >
+                {renderItem(item)}
+              </div>
+            );
+          })}
+        </div>
+        <TypingIndicator conversationId={conversationId} />
       </div>
-      <TypingIndicator conversationId={conversationId} />
+      {jump.away ? <JumpToBottomButton count={jump.newCount} onClick={goToEnd} /> : null}
     </div>
   );
 };

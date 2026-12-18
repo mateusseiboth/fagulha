@@ -1,7 +1,8 @@
 /**
  * Conversas arquivadas (chat da empresa): saem da lista até chegar mensagem nova, como no WhatsApp
  * Web. Fica guardado QUANDO arquivou: o histórico relido (MAM) traz mensagens antigas e elas não
- * podem desarquivar. Correção de mensagem antiga também não.
+ * podem desarquivar. Correção de mensagem antiga também não. Abrir a conversa também não: só
+ * mandar ou receber mensagem nova.
  */
 import type { ChatMessage } from "@core/xmpp/stanzas/message";
 

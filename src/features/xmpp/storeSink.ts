@@ -86,6 +86,7 @@ export const createStoreSink = (): SessionSink => {
     onMarker: (marker) => chat().applyIncomingMarker(marker),
     onReaction: (reaction) => chat().applyReaction(reaction),
     onRetraction: (retraction) => chat().applyRetraction(retraction),
+    onVote: (vote) => chat().applyVote(vote),
     onPresence: (presence) => {
       chat().applyPresence(presence);
       if (presence.kind === "presence") void onPhotoHash(presence.jid, presence.photoHash);

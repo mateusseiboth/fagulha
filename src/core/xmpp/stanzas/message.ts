@@ -7,6 +7,8 @@
 import { xml, type Element } from "@xmpp/xml";
 import type { ChatContent } from "@core/chat/chatContent";
 import { decodeIncomingBody, type CharRange } from "@core/dino/dinoContent";
+import { decryptDinoText } from "@core/dino/dinoCrypto";
+import { parsePoll, type VoteEvent } from "@core/chat/poll";
 import { bareJid, isSameBare, resourceOf } from "@core/xmpp/jid";
 import { NS } from "@core/xmpp/namespaces";
 
@@ -89,6 +91,7 @@ export type IncomingStanza =
   | { kind: "alert"; alert: AlertMessage }
   | { kind: "reaction"; reaction: ReactionEvent }
   | { kind: "retraction"; retraction: RetractionEvent }
+  | { kind: "vote"; vote: VoteEvent }
   | { kind: "chatState"; from: string; state: ChatState }
   | { kind: "marker"; conversationId: string; mine: boolean; id: string; marker: Marker }
   | { kind: "error"; id?: string; from?: string; condition: string }
@@ -118,6 +121,8 @@ export interface OutgoingMessage {
   attention?: boolean;
   /** XEP-0308: id da mensagem que esta corrige. */
   replaces?: string;
+  /** Enquete: o JSON (`serializePoll`), cifrado junto com o corpo quando há cadeado. */
+  poll?: string;
 }
 
 const buildReplyElements = (reply?: OutgoingMessage["reply"]) => {
@@ -156,6 +161,7 @@ export const buildOutgoingMessage = ({
   forward,
   attention,
   replaces,
+  poll,
 }: OutgoingMessage) =>
   xml(
     "message",
@@ -163,6 +169,7 @@ export const buildOutgoingMessage = ({
     body === undefined ? undefined : xml("body", {}, body),
     attention ? xml("attention", { xmlns: NS.ATTENTION }) : undefined,
     replaces ? xml("replace", { xmlns: NS.CORRECTION, id: replaces }) : undefined,
+    poll === undefined ? undefined : xml("poll", { xmlns: NS.POLL }, poll),
     xml("origin-id", { xmlns: NS.SID, id }),
     xml("markable", { xmlns: NS.CHAT_MARKERS }),
     xml("request", { xmlns: NS.RECEIPTS }),
@@ -192,6 +199,31 @@ export const buildReactions = ({
       "reactions",
       { xmlns: NS.REACTIONS, id: targetId },
       ...emojis.map((emoji) => xml("reaction", {}, emoji)),
+    ),
+    xml("store", { xmlns: NS.HINTS }),
+  );
+
+/** Voto na enquete: sem corpo (o Spark mostraria), a lista inteira das minhas opções. */
+export const buildPollVote = ({
+  id,
+  to,
+  type,
+  targetId,
+  options,
+}: {
+  id: string;
+  to: string;
+  type: MessageType;
+  targetId: string;
+  options: readonly string[];
+}) =>
+  xml(
+    "message",
+    { id, to, type },
+    xml(
+      "vote",
+      { xmlns: NS.POLL, id: targetId },
+      ...options.map((option) => xml("option", { id: option })),
     ),
     xml("store", { xmlns: NS.HINTS }),
   );
@@ -342,6 +374,12 @@ interface Envelope {
   archivedAt?: number;
 }
 
+/** `<poll>` de outro Fagulha. Formato inválido: a mensagem fica como o texto do corpo. */
+const readPoll = async (el: Element) => {
+  const payload = el.getChildText("poll", NS.POLL);
+  return payload ? parsePoll(await decryptDinoText(payload)) : undefined;
+};
+
 const readChatMessage = async (
   el: Element,
   ctx: ParseContext,
@@ -352,6 +390,7 @@ const readChatMessage = async (
   const direction = resolveDirection(el, type, ctx);
   const conversationId = resolveConversation(el, type, direction);
   const decoded = await decodeIncomingBody(body, readFallbackRange(el));
+  const poll = await readPoll(el);
   const from = el.attrs.from ?? ctx.me;
   const replyTo = readReply(el, decoded.quote);
   const forwardedFrom = readForward(el);
@@ -370,7 +409,7 @@ const readChatMessage = async (
     // O carimbo da própria mensagem (entrega offline) é a hora real do envio; o do arquivo
     // (MAM/carbon) é só quando o servidor guardou. O primeiro que existir vence.
     timestamp: readDelay(el, ...envelope.delayFrom) ?? (ctx.now ?? Date.now)(),
-    content: decoded.content,
+    content: poll ?? decoded.content,
     encrypted: decoded.encrypted,
     ...(replyTo ? { replyTo } : {}),
     ...(forwardedFrom ? { forwardedFrom } : {}),
@@ -395,15 +434,47 @@ const readEmojis = (reactions: Element) =>
 
 type Modifier =
   | { kind: "retraction"; targetId: string }
-  | { kind: "reaction"; targetId: string; emojis: string[] };
+  | { kind: "reaction"; targetId: string; emojis: string[] }
+  | { kind: "vote"; targetId: string; options: string[] };
 
-const findModifier = (el: Element): Modifier | undefined => {
+const findRetraction = (el: Element): Modifier | undefined => {
   const retractId = el.getChild("retract", NS.RETRACT)?.attrs.id;
-  if (retractId) return { kind: "retraction", targetId: retractId };
+  return retractId ? { kind: "retraction", targetId: retractId } : undefined;
+};
+
+const findReaction = (el: Element): Modifier | undefined => {
   const reactions = el.getChild("reactions", NS.REACTIONS);
   const targetId = reactions?.attrs.id;
   if (!reactions || !targetId) return undefined;
   return { kind: "reaction", targetId, emojis: readEmojis(reactions) };
+};
+
+const findVote = (el: Element): Modifier | undefined => {
+  const vote = el.getChild("vote", NS.POLL);
+  const targetId = vote?.attrs.id;
+  if (!vote || !targetId) return undefined;
+  const options = vote
+    .getChildren("option")
+    .map((o) => String(o.attrs.id ?? ""))
+    .filter(Boolean);
+  return { kind: "vote", targetId, options };
+};
+
+/** O "apagar" vem primeiro: ele traz corpo de aviso. */
+const MODIFIER_FINDERS = [findRetraction, findReaction, findVote];
+
+const findModifier = (el: Element): Modifier | undefined =>
+  MODIFIER_FINDERS.map((find) => find(el)).find(Boolean);
+
+const MODIFIER_STANZAS: {
+  [K in Modifier["kind"]]: (
+    base: RetractionEvent,
+    modifier: Extract<Modifier, { kind: K }>,
+  ) => IncomingStanza;
+} = {
+  retraction: (base) => ({ kind: "retraction", retraction: base }),
+  reaction: (base, m) => ({ kind: "reaction", reaction: { ...base, emojis: m.emojis } }),
+  vote: (base, m) => ({ kind: "vote", vote: { ...base, options: m.options } }),
 };
 
 /**
@@ -425,9 +496,9 @@ const readModifier = (
     actor: actorFrom(direction, type, el.attrs.from ?? ctx.me),
     timestamp: readDelay(el, ...envelope.delayFrom) ?? (ctx.now ?? Date.now)(),
   };
-  return modifier.kind === "retraction"
-    ? { kind: "retraction", retraction: base }
-    : { kind: "reaction", reaction: { ...base, emojis: modifier.emojis } };
+  return (
+    MODIFIER_STANZAS[modifier.kind] as (base: RetractionEvent, modifier: Modifier) => IncomingStanza
+  )(base, modifier);
 };
 
 type StanzaReader = (

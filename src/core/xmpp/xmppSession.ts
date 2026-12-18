@@ -9,6 +9,12 @@ import { buildForwardFallback } from "@core/chat/forward";
 import { hideSpoilers } from "@core/chat/markdown";
 import { originalIdOf } from "@core/chat/messageEdit";
 import { referenceIdOf } from "@core/chat/messageReactions";
+import {
+  buildPollFallback,
+  serializePoll,
+  type PollContent,
+  type VoteEvent,
+} from "@core/chat/poll";
 import { createStickerPubsub } from "@core/stickers/stickerPubsub";
 import type { Element } from "@xmpp/xml";
 import type { ChatContent } from "@core/chat/chatContent";
@@ -43,6 +49,7 @@ import {
   buildMulticastMessage,
   buildOutgoingMessage,
   buildReactions,
+  buildPollVote,
   buildReplyFallback,
   buildRetraction,
   parseIncomingMessage,
@@ -91,6 +98,7 @@ export interface SessionSink extends FileTransferSink {
   onMarker(marker: { conversationId: string; mine: boolean; id: string; marker: Marker }): void;
   onReaction(reaction: ReactionEvent): void;
   onRetraction(retraction: RetractionEvent): void;
+  onVote(vote: VoteEvent): void;
   onPresence(presence: IncomingPresence): void;
   onRoster(contacts: RosterContact[]): void;
   onBookmarks(bookmarks: RoomBookmark[]): void;
@@ -180,6 +188,7 @@ const QUOTE_BY_KIND: {
   event: () => "[efeito]",
   // O Dino cita arquivo pelo nome.
   file: (c) => c.name,
+  poll: (c) => `📊 ${c.question}`,
 };
 
 const quoteOf = (content: ChatContent) =>
@@ -224,6 +233,7 @@ export const createXmppSession = (options: SessionOptions) => {
     // Reação e "apagar" do histórico vão direto: o estado deles não depende da ordem.
     reaction: (s) => sink.onReaction(s.reaction),
     retraction: (s) => sink.onRetraction(s.retraction),
+    vote: (s) => sink.onVote(s.vote),
     chatState: (s) => sink.onChatState(s.from, s.state),
     marker: ({ kind: _kind, ...marker }) => sink.onMarker(marker),
     error: (s) => sink.onDeliveryError(s.id, s.from, s.condition),
@@ -406,6 +416,61 @@ export const createXmppSession = (options: SessionOptions) => {
       targetId,
       actor: "me",
       emojis: [...emojis],
+      timestamp: now(),
+    };
+  };
+
+  /**
+   * Enquete: corpo legível para o Spark e o Dino e o `<poll>` para o Fagulha, os dois cifrados
+   * quando a conversa está com cadeado.
+   */
+  const sendPoll = async (request: {
+    conversationId: string;
+    kind: ConversationKind;
+    poll: PollContent;
+  }): Promise<ChatMessage> => {
+    const id = newId();
+    const type = MESSAGE_TYPE_BY_KIND[request.kind];
+    const encrypt = isEncrypted(request.conversationId, request.kind);
+    const encode = (text: string) => encodeOutgoingBody({ kind: "text", text }, { encrypt });
+    await connection.send(
+      buildOutgoingMessage({
+        id,
+        to: request.conversationId,
+        type,
+        body: await encode(buildPollFallback(request.poll)),
+        poll: await encode(serializePoll(request.poll)),
+      }),
+    );
+    return {
+      id,
+      conversationId: request.conversationId,
+      from: connection.me,
+      direction: "out",
+      type,
+      timestamp: now(),
+      content: request.poll,
+      encrypted: encrypt,
+    };
+  };
+
+  /** Troca o meu voto na enquete (vazio tira). Devolve o evento para a tela. */
+  const sendVote = async (message: ChatMessage, options: readonly string[]): Promise<VoteEvent> => {
+    const targetId = referenceIdOf(message);
+    await connection.send(
+      buildPollVote({
+        id: newId(),
+        to: message.conversationId,
+        type: message.type,
+        targetId,
+        options,
+      }),
+    );
+    return {
+      conversationId: message.conversationId,
+      targetId,
+      actor: "me",
+      options: [...options],
       timestamp: now(),
     };
   };
@@ -604,6 +669,8 @@ export const createXmppSession = (options: SessionOptions) => {
     fetchContactInfo,
     publishAvatar,
     sendReaction,
+    sendPoll,
+    sendVote,
     retractMessage,
     changePassword,
     sendFile: files.sendFile,

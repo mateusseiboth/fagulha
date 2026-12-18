@@ -33,6 +33,7 @@ import {
   type RetractionsState,
 } from "@core/chat/messageReactions";
 import { applyMarker, type MarkerState } from "@core/chat/messageStatus";
+import { applyVote, type VoteEvent, type VotesState } from "@core/chat/poll";
 import {
   archiveConversation,
   releaseArchived,
@@ -65,6 +66,8 @@ interface ChatStore extends ConversationState {
   markers: MarkerState;
   reactions: ReactionsState;
   retractions: RetractionsState;
+  /** Votos das enquetes, por conversa e enquete (como as reações). */
+  votes: VotesState;
   /** Conversas fixadas no topo da lista. */
   pinned: Record<string, boolean>;
   /** Conversas arquivadas: fora da lista até chegar mensagem nova. */
@@ -92,10 +95,14 @@ interface ChatStore extends ConversationState {
   }): void;
   applyReaction(reaction: ReactionEvent): void;
   applyRetraction(retraction: RetractionEvent): void;
+  applyVote(vote: VoteEvent): void;
   togglePin(conversationId: string): void;
-  /** Arquiva: sai da lista, fica lida, perde o fixar e fecha se estiver aberta. */
-  archive(conversationId: string): void;
-  unarchive(conversationId: string): void;
+  /**
+   * Arquiva: sai da lista, fica lida, perde o fixar e fecha se estiver aberta. Só mensagem nova
+   * (mandada ou recebida) desarquiva; abrir a conversa não.
+   */
+  archive(conversationIds: readonly string[]): void;
+  unarchive(conversationIds: readonly string[]): void;
   clientsOf(jid: string): ClientFamily[];
   lockOf(conversationId: string): LockSetting;
   reset(): void;
@@ -116,6 +123,7 @@ const EMPTY = {
   markers: {},
   reactions: {},
   retractions: {},
+  votes: {},
 };
 
 type PresenceApplier = (state: ChatStore, presence: IncomingPresence) => Partial<ChatStore>;
@@ -172,7 +180,6 @@ export const useChatStore = create<ChatStore>()(
           ...markConversationRead(ensureConversation(s, id, kind), id),
           activeId: id,
           replyTo: undefined,
-          archived: unarchiveConversation(s.archived, id),
         })),
       closeConversation: () => set({ activeId: undefined, replyTo: undefined }),
       markRead: (id) => set((s) => (s.conversations[id]?.unread ? markConversationRead(s, id) : s)),
@@ -203,25 +210,34 @@ export const useChatStore = create<ChatStore>()(
         set((s) => ({ reactions: applyReaction(s.reactions, reaction) })),
       applyRetraction: (retraction) =>
         set((s) => ({ retractions: applyRetraction(s.retractions, retraction) })),
+      applyVote: (vote) => set((s) => ({ votes: applyVote(s.votes, vote) })),
       togglePin: (conversationId) =>
         set((s) => {
           const { [conversationId]: wasPinned, ...others } = s.pinned;
           return { pinned: wasPinned ? others : { ...others, [conversationId]: true } };
         }),
-      archive: (conversationId) =>
+      archive: (conversationIds) =>
         set((s) => {
-          const { [conversationId]: _unpinned, ...pinned } = s.pinned;
-          const last = s.conversations[conversationId]?.lastTimestamp ?? 0;
-          const closing = s.activeId === conversationId;
+          const ids = new Set(conversationIds);
+          const read = conversationIds.reduce<ConversationState>(markConversationRead, s);
+          const closing = !!s.activeId && ids.has(s.activeId);
           return {
-            ...markConversationRead(s, conversationId),
-            pinned,
-            archived: archiveConversation(s.archived, conversationId, Math.max(Date.now(), last)),
+            conversations: read.conversations,
+            pinned: Object.fromEntries(Object.entries(s.pinned).filter(([id]) => !ids.has(id))),
+            archived: conversationIds.reduce(
+              (acc, id) =>
+                archiveConversation(
+                  acc,
+                  id,
+                  Math.max(Date.now(), s.conversations[id]?.lastTimestamp ?? 0),
+                ),
+              s.archived,
+            ),
             ...(closing ? { activeId: undefined, replyTo: undefined } : {}),
           };
         }),
-      unarchive: (conversationId) =>
-        set((s) => ({ archived: unarchiveConversation(s.archived, conversationId) })),
+      unarchive: (conversationIds) =>
+        set((s) => ({ archived: conversationIds.reduce(unarchiveConversation, s.archived) })),
       lockOf: (conversationId) => get().locks[conversationId] ?? "auto",
       reset: () => set(EMPTY),
     }),
@@ -236,6 +252,8 @@ export const useChatStore = create<ChatStore>()(
         // O servidor pode não guardar reação no histórico: o que já se viu fica neste computador.
         reactions: s.reactions,
         retractions: s.retractions,
+        // Voto vem sem corpo e o servidor pode não guardar: o que já se viu fica aqui.
+        votes: s.votes,
         pinned: s.pinned,
         archived: s.archived,
       }),

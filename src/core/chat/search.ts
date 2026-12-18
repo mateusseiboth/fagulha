@@ -15,6 +15,7 @@ const SEARCHABLE_TEXT: {
   file: (c) => c.name,
   sticker: () => "",
   event: () => "",
+  poll: (c) => [c.question, ...c.options.map((o) => o.text)].join(" "),
 };
 
 export const searchableTextOf = (content: ChatContent) =>

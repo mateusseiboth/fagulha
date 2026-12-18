@@ -28,6 +28,7 @@ const makeSink = (): SessionSink & { messages: ChatMessage[] } => {
     onDeliveryError: mock(() => {}),
     onReaction: mock(() => {}),
     onRetraction: mock(() => {}),
+    onVote: mock(() => {}),
   };
 };
 

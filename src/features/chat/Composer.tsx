@@ -35,6 +35,7 @@ import { useSendMessage } from "@features/chat/useSendMessage";
 import { SpellTextarea } from "@features/spelling/SpellTextarea";
 import { SlashMenu } from "@features/chat/SlashMenu";
 import { SchedulePanel } from "@features/chat/SchedulePanel";
+import { PollButton } from "@features/chat/PollButton";
 import { ScheduledBar } from "@features/chat/ScheduledBar";
 import { useSlashMenu } from "@features/chat/useSlashMenu";
 import { displayNameOf } from "@features/xmpp/storeSink";
@@ -362,6 +363,7 @@ export const Composer = ({
         <IconButton onClick={insertCodeBlock} title="Bloco de código">
           <Code2 className="size-5" />
         </IconButton>
+        <PollButton conversationId={conversationId} kind={kind} />
 
         <SpellTextarea
           ref={textareaRef}

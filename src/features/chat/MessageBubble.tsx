@@ -23,6 +23,8 @@ import { DeliveryTicks } from "@features/chat/DeliveryTicks";
 import { MessageMenu } from "@features/chat/MessageMenu";
 import { ReactionBar } from "@features/chat/ReactionBar";
 import { displayNameOf } from "@features/xmpp/storeSink";
+import { jumpToMessage } from "@features/chat/openMessage";
+import { PollCard } from "@features/chat/PollCard";
 
 const EVENT_LABEL = {
   attention: "chamou sua atenção",
@@ -45,6 +47,7 @@ const CONTENT_VIEWS: {
   sticker: (c) => <StickerView sticker={c.sticker} />,
   event: (c) => <span className="italic opacity-80">{EVENT_LABEL[c.event]}</span>,
   file: (c, m) => <FileCard file={c} conversationId={m.conversationId} />,
+  poll: (c, m) => <PollCard poll={c} message={m} />,
 };
 
 const renderContent = (message: ChatMessage) =>
@@ -105,13 +108,19 @@ const RetractedNote = () => (
   </span>
 );
 
+/** Clique na citação: a lista vai até a original (busca o histórico se preciso) e destaca. */
+const jumpToQuoted = (message: ChatMessage) =>
+  message.replyTo && jumpToMessage(message.conversationId, message.replyTo.id);
+
 const senderOf = (m: ChatMessage) =>
   m.type === "groupchat" ? (m.senderName ?? "") : displayNameOf(m.from);
 
 export const MessageBubble = memo(
   ({ message, first, last }: { message: ChatMessage; first: boolean; last: boolean }) => {
     const setReplyTo = useChatStore((s) => s.setReplyTo);
-    const focused = useUiStore((s) => s.focusMessageId === message.id);
+    const focused = useUiStore(
+      (s) => !!s.focusMessageId && [message.id, message.serverId].includes(s.focusMessageId),
+    );
     const [entering] = useState(() => claimEntrance(message));
     const [editing, setEditing] = useState(false);
     const retracted = useChatStore((s) => isRetracted(s.retractions, message));
@@ -123,8 +132,9 @@ export const MessageBubble = memo(
     const selecting = useSelecting(message.conversationId);
     const checked = useForwardStore((s) => selecting && s.selected.includes(message.id));
     const forwardable = isForwardable(message) && !retracted;
+    const selectable = !retracted;
     const startForward = () => useForwardStore.getState().start(message.conversationId, message.id);
-    const toggle = () => forwardable && useForwardStore.getState().toggle(message.id);
+    const toggle = () => selectable && useForwardStore.getState().toggle(message.id);
 
     return (
       <div
@@ -133,7 +143,7 @@ export const MessageBubble = memo(
           "group flex items-end gap-2 px-6",
           outgoing ? "flex-row-reverse" : "flex-row",
           first ? "mt-3" : "mt-0.5",
-          selecting && forwardable && "cursor-pointer",
+          selecting && selectable && "cursor-pointer",
           checked && "bg-brand-500/5",
         )}
       >
@@ -172,9 +182,15 @@ export const MessageBubble = memo(
             )}
           >
             {message.replyTo?.quote && !retracted ? (
-              <div
+              <button
+                type="button"
+                title="Ir para a mensagem"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  jumpToQuoted(message);
+                }}
                 className={cn(
-                  "mb-1.5 rounded-lg border-l-2 px-2.5 py-1 text-xs",
+                  "mb-1.5 block w-full cursor-pointer rounded-lg border-l-2 px-2.5 py-1 text-left text-xs hover:brightness-110",
                   outgoing
                     ? "border-white/60 bg-well text-white/85"
                     : "border-brand-400 bg-well text-ink-300",
@@ -183,7 +199,7 @@ export const MessageBubble = memo(
                 <p className="line-clamp-3 whitespace-pre-wrap">
                   {hideSpoilers(message.replyTo.quote)}
                 </p>
-              </div>
+              </button>
             ) : null}
             {message.forwardedFrom && !retracted ? (
               <ForwardedLabel name={message.forwardedFrom.name} outgoing={outgoing && !bare} />
@@ -209,7 +225,7 @@ export const MessageBubble = memo(
           ) : null}
         </div>
 
-        {selecting ? <SelectMark checked={checked} enabled={forwardable} /> : null}
+        {selecting ? <SelectMark checked={checked} enabled={selectable} /> : null}
         {!selecting && !retracted ? (
           <>
             <button onClick={() => setReplyTo(message)} title="Responder" className={ACTION_BUTTON}>
