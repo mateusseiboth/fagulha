@@ -25,7 +25,6 @@ import {
   type MessageContent,
 } from "@core/dino/dinoContent";
 import {
-  groupRecipientsByEncryption,
   resolveEncryption,
   type ClientFamily,
   type ConversationKind,
@@ -47,7 +46,6 @@ import {
   buildDisplayedMarker,
   buildReceipt,
   buildReceivedMarker,
-  buildMulticastMessage,
   buildOutgoingMessage,
   buildReactions,
   buildPollVote,
@@ -621,26 +619,27 @@ export const createXmppSession = (options: SessionOptions) => {
     return all;
   };
 
-  const sendMulticast = async ({
+  /**
+   * Mensagem em massa: uma mensagem normal para cada destinatário, com o cadeado de cada conversa.
+   * NÃO usar o XEP-0033: o `MulticastRouter` do Openfire 5.1.2 passa o MESMO objeto para todos os
+   * destinatários, e quando um recusa (lista de privacidade) o roteador o transforma em erro; os
+   * seguintes do laço ficavam sem a mensagem.
+   */
+  const sendToMany = async ({
     recipients,
     content,
   }: {
-    recipients: ReadonlyArray<{ jid: string; clients: readonly ClientFamily[] }>;
+    recipients: readonly string[];
     content: MessageContent;
   }) => {
-    const server = connection.me.split("@")[1] ?? connection.me;
-    const groups = groupRecipientsByEncryption(recipients, connection.me);
-    const batches = [
-      { jids: groups.encrypted, encrypt: true },
-      { jids: groups.plain, encrypt: false },
-    ].filter((b) => b.jids.length > 0);
-
-    for (const batch of batches) {
-      const body = await encodeOutgoingBody(content, { encrypt: batch.encrypt });
-      await connection.send(
-        buildMulticastMessage({ id: newId(), server, recipients: batch.jids, body }),
+    const sent: ChatMessage[] = [];
+    const failed: string[] = [];
+    for (const jid of recipients)
+      await sendMessage({ conversationId: jid, kind: "direct", content }).then(
+        (message) => void sent.push(message),
+        () => void failed.push(jid),
       );
-    }
+    return { sent, failed };
   };
 
   const sendChatState = (to: string, state: ChatState, kind: ConversationKind = "direct") =>
@@ -676,7 +675,7 @@ export const createXmppSession = (options: SessionOptions) => {
     loadLastMessages,
     loadOlder,
     loadArchivePage,
-    sendMulticast,
+    sendToMany,
     publishPresence,
     joinRoom,
     sendChatState,

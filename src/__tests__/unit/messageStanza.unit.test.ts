@@ -7,7 +7,6 @@ import { describe, expect, test } from "bun:test";
 import { parse } from "ltx";
 import { encryptDinoText } from "@core/dino/dinoCrypto";
 import {
-  buildMulticastMessage,
   buildOutgoingMessage,
   buildReplyFallback,
   parseIncomingMessage,
@@ -46,25 +45,6 @@ describe("buildOutgoingMessage", () => {
     const fallback = el.getChild("fallback", "urn:xmpp:fallback:0");
     expect(fallback?.attrs.for).toBe("urn:xmpp:reply:0");
     expect(fallback?.getChild("body")?.attrs).toMatchObject({ start: "0", end: "7" });
-  });
-});
-
-describe("buildMulticastMessage", () => {
-  test("XEP-0033 para o servidor com cópia oculta para cada destinatário", () => {
-    const el = buildMulticastMessage({
-      id: "mm",
-      server: "example.com",
-      recipients: ["a@q", "b@q"],
-      body: "aviso",
-    });
-    expect(el.attrs.to).toBe("example.com");
-    const addresses =
-      el.getChild("addresses", "http://jabber.org/protocol/address")?.getChildren("address") ?? [];
-    expect(addresses.map((a) => [a.attrs.type, a.attrs.jid])).toEqual([
-      ["bcc", "a@q"],
-      ["bcc", "b@q"],
-    ]);
-    expect(el.getChildText("body")).toBe("aviso");
   });
 });
 

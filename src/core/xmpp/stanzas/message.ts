@@ -253,29 +253,6 @@ export const buildRetraction = ({
   );
 
 /** XEP-0033: um stanza só, o servidor entrega para cada um. `bcc` para ninguém ver a lista. */
-export const buildMulticastMessage = ({
-  id,
-  server,
-  recipients,
-  body,
-}: {
-  id: string;
-  server: string;
-  recipients: readonly string[];
-  body: string;
-}) =>
-  xml(
-    "message",
-    { id, to: server, type: "chat" },
-    xml(
-      "addresses",
-      { xmlns: NS.ADDRESS },
-      ...recipients.map((jid) => xml("address", { type: "bcc", jid })),
-    ),
-    xml("body", {}, body),
-    xml("origin-id", { xmlns: NS.SID, id }),
-  );
-
 export const buildChatState = (to: string, state: ChatState, type: MessageType = "chat") =>
   xml(
     "message",

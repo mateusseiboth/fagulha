@@ -214,21 +214,24 @@ describe("loadHistory", () => {
   });
 });
 
-describe("sendMulticast", () => {
-  test("separa quem decifra de quem não decifra em dois envios", async () => {
-    const { session, sent } = makeSession({});
-    await session.sendMulticast({
-      recipients: [
-        { jid: "camila@example.com", clients: ["dino"] },
-        { jid: "bia@q", clients: ["spark"] },
-      ],
+describe("sendToMany", () => {
+  test("uma mensagem para cada destinatário, com o cadeado de cada conversa", async () => {
+    const { session, sent } = makeSession({
+      clients: { "camila@example.com": ["dino"], "bia@q": ["spark"] },
+    });
+    const result = await session.sendToMany({
+      recipients: ["camila@example.com", "bia@q"],
       content: { kind: "text", text: "aviso geral" },
     });
-    const multicasts = sent.filter((el) => el.getChild("addresses", NS.ADDRESS));
-    expect(multicasts).toHaveLength(2);
-    const [cifrado, aberto] = multicasts;
+    expect(result.failed).toEqual([]);
+    expect(result.sent.map((m) => m.conversationId)).toEqual([
+      "camila@example.com",
+      "bia@q",
+    ]);
+    const [cifrado, aberto] = sent.filter((el) => el.getChild("body"));
+    expect(cifrado?.attrs.to).toBe("camila@example.com");
     expect(cifrado?.getChildText("body")?.startsWith("dinoenc:v2:")).toBe(true);
-    expect(cifrado?.attrs.to).toBe("example.com");
+    expect(aberto?.attrs.to).toBe("bia@q");
     expect(aberto?.getChildText("body")).toBe("aviso geral");
   });
 });

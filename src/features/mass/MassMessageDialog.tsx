@@ -8,7 +8,7 @@ import { Dialog } from "@components/ui/Dialog";
 import { cn } from "@lib/cn";
 import { useChatStore } from "@stores/useChatStore";
 import { useUiStore } from "@stores/useUiStore";
-import { useSendMulticast } from "@features/chat/useSendMessage";
+import { useSendToMany } from "@features/chat/useSendMessage";
 
 export const MassMessageDialog = () => {
   const open = useUiStore((s) => s.massMessageOpen);
@@ -18,8 +18,8 @@ export const MassMessageDialog = () => {
   const lastKnown = useChatStore((s) => s.lastKnownClients);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [text, setText] = useState("");
-  const [sentTo, setSentTo] = useState<number | undefined>();
-  const send = useSendMulticast();
+  const [result, setResult] = useState<{ sent: number; failed: number } | undefined>();
+  const send = useSendToMany();
 
   const groups = useMemo(() => groupContacts(roster), [roster]);
   const recipients = [...selected].map((jid) => ({
@@ -36,14 +36,15 @@ export const MassMessageDialog = () => {
       return next;
     });
 
+  // Quem falhou continua marcado (e o texto fica) para tentar de novo só para eles.
   const submit = () =>
     send.mutate(
-      { recipients, content: { kind: "text", text: text.trim() } },
+      { recipients: [...selected], content: { kind: "text", text: text.trim() } },
       {
-        onSuccess: () => {
-          setSentTo(recipients.length);
-          setText("");
-          setSelected(new Set());
+        onSuccess: ({ sent, failed }) => {
+          setResult({ sent: sent.length, failed: failed.length });
+          setSelected(new Set(failed));
+          if (failed.length === 0) setText("");
         },
       },
     );
@@ -112,8 +113,13 @@ export const MassMessageDialog = () => {
                 </span>
               </>
             ) : null}
-            {sentTo ? (
-              <span className="text-emerald-400">Enviado para {sentTo} pessoas.</span>
+            {result?.sent ? (
+              <span className="text-emerald-400">Enviado para {result.sent} pessoas.</span>
+            ) : null}
+            {result?.failed ? (
+              <span className="text-red-300">
+                Não foi para {result.failed}. Envie de novo para os que ficaram marcados.
+              </span>
             ) : null}
           </div>
           <Button onClick={submit} disabled={selected.size === 0 || !text.trim() || send.isPending}>

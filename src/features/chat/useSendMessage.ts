@@ -1,7 +1,7 @@
 /** Envio de mensagem, figurinha, efeito e mensagem em massa. */
 import { useMutation } from "@tanstack/react-query";
 import type { MessageContent } from "@core/dino/dinoContent";
-import type { ClientFamily, ConversationKind } from "@core/encryption/encryptionPolicy";
+import type { ConversationKind } from "@core/encryption/encryptionPolicy";
 import type { ChatMessage } from "@core/xmpp/stanzas/message";
 import type { PollContent } from "@core/chat/poll";
 import { useChatStore } from "@stores/useChatStore";
@@ -53,12 +53,14 @@ export const useEditMessage = () =>
     },
   });
 
-export const useSendMulticast = () =>
+/** Uma mensagem para cada destinatário; quem falhou volta para tentar de novo. */
+export const useSendToMany = () =>
   useMutation({
-    mutationFn: (request: {
-      recipients: Array<{ jid: string; clients: ClientFamily[] }>;
-      content: MessageContent;
-    }) => requireSession().sendMulticast(request),
+    mutationFn: async (request: { recipients: string[]; content: MessageContent }) => {
+      const result = await requireSession().sendToMany(request);
+      useChatStore.getState().addMessages(result.sent);
+      return result;
+    },
   });
 
 /** Liga ou desliga um emoji meu na mensagem. A lista inteira vai junto (XEP-0444). */
