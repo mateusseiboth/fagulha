@@ -1090,7 +1090,7 @@ dependencies = [
 
 [[package]]
 name = "fagulha"
-version = "0.2.17"
+version = "0.2.18"
 dependencies = [
  "if-addrs",
  "image",
