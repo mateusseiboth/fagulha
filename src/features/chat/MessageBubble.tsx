@@ -182,7 +182,7 @@ export const MessageBubble = memo(
 
           <div
             className={cn(
-              "relative text-[14.5px] leading-relaxed transition-shadow",
+              "relative min-w-0 overflow-hidden text-[14.5px] leading-relaxed transition-shadow",
               entering && "animate-pop-in",
               focused && "ring-2 ring-ember-400 ring-offset-2 ring-offset-ink-950",
               !bare && "rounded-2xl px-3.5 py-2 shadow-sm",

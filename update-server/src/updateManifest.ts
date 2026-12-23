@@ -20,8 +20,8 @@ export interface UpdateManifest {
   platforms: Record<string, UpdatePlatform>;
 }
 
-/** Sem `.deb` nem AppImage (decisão do dono): só rpm no Linux e NSIS no Windows. */
 const PLATFORMS_BY_SUFFIX: ReadonlyArray<{ suffix: string; platforms: readonly string[] }> = [
+  { suffix: "_amd64.deb", platforms: ["linux-x86_64-deb"] },
   { suffix: ".x86_64.rpm", platforms: ["linux-x86_64-rpm"] },
   { suffix: "_x64-setup.exe", platforms: ["windows-x86_64-nsis", "windows-x86_64"] },
 ];

@@ -58,6 +58,11 @@ jobs:
       matrix:
         include:
           - os: ubuntu-24.04
+            bundle: deb
+            files: |
+              src-tauri/target/release/bundle/deb/*.deb
+              src-tauri/target/release/bundle/deb/*.deb.sig
+          - os: ubuntu-24.04
             bundle: rpm
             files: |
               src-tauri/target/release/bundle/rpm/*.rpm

@@ -197,7 +197,7 @@ export const MessageList = ({
         ref={scrollRef}
         onScroll={onScroll}
         onCopy={onCopy}
-        className="min-h-0 flex-1 overflow-y-auto"
+        className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
       >
         <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
           <HistoryTop
