@@ -3,6 +3,7 @@ name = "fagulha"
 version = "0.2.18"
 description = "Fagulha: mensagens XMPP compatíveis com o Dino, com WhatsApp e Telegram à parte"
 edition = "2021"
+license = "GPL-3.0-only"
 
 [lib]
 name = "fagulha_lib"

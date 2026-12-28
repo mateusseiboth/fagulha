@@ -250,3 +250,8 @@ está em [docs/sidecar-protocol.md](docs/sidecar-protocol.md).
 
 O sidecar é compilado antes de cada `tauri dev`/`tauri build` (`bun run sidecar:build`, precisa do Go
 em `/usr/local/go/bin/go` ou na variável `GO`).
+
+## Licença
+
+[GPL-3.0](LICENSE), a mesma do Dino, de onde vieram os efeitos da conversa. O dicionário em
+`src-tauri/dictionaries` é do projeto VERO e segue a [licença dele](src-tauri/dictionaries/COPYING).
