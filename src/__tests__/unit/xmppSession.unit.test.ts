@@ -224,10 +224,7 @@ describe("sendToMany", () => {
       content: { kind: "text", text: "aviso geral" },
     });
     expect(result.failed).toEqual([]);
-    expect(result.sent.map((m) => m.conversationId)).toEqual([
-      "camila@example.com",
-      "bia@q",
-    ]);
+    expect(result.sent.map((m) => m.conversationId)).toEqual(["camila@example.com", "bia@q"]);
     const [cifrado, aberto] = sent.filter((el) => el.getChild("body"));
     expect(cifrado?.attrs.to).toBe("camila@example.com");
     expect(cifrado?.getChildText("body")?.startsWith("dinoenc:v2:")).toBe(true);

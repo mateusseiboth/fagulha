@@ -7,7 +7,7 @@
  * fechamento, e um arquivo interrompido no meio não pode perder o resto.
  *
  * O nome do arquivo é o CONTATO, não o dono: um arquivo copiado da máquina de outra pessoa
- * (`marcos@….xml` vindo do Spark do Renato) é a conversa com o dono do Spark.
+ * (`marcos@….xml` vindo do Spark de outra pessoa) é a conversa com o dono do Spark.
  */
 import { decodeIncomingBody } from "@core/dino/dinoContent";
 import { bareJid } from "@core/xmpp/jid";

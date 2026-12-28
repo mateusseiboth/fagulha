@@ -42,10 +42,7 @@ describe("collectLinks", () => {
       texto("1", "veja https://example.com/doc e http://192.0.2.20:9090/", 1),
       texto("2", "de novo https://example.com/doc.", 2),
     ]);
-    expect(links.map((l) => l.url)).toEqual([
-      "https://example.com/doc",
-      "http://192.0.2.20:9090/",
-    ]);
+    expect(links.map((l) => l.url)).toEqual(["https://example.com/doc", "http://192.0.2.20:9090/"]);
     expect(links[0]?.messageId).toBe("2");
   });
 });

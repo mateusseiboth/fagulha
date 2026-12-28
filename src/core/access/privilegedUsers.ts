@@ -1,14 +1,11 @@
 /**
- * Quem usa os recursos restritos (decisão do dono): criptografia, WhatsApp e Telegram.
+ * Quem usa os recursos restritos: criptografia, WhatsApp e Telegram. A lista vem do build.
  * Lista única: o cadeado e as abas leem daqui.
  */
+import { buildConfig } from "@core/build/buildConfig";
 import type { ExternalProvider } from "@core/sidecar/sidecarTypes";
 
-const PRIVILEGED_USERS = new Set([
-  "marcos@example.com",
-  "veronica@example.com",
-  "camila@example.com",
-]);
+const PRIVILEGED_USERS = new Set(buildConfig.restrictedUsers);
 
 export const isPrivilegedUser = (jid: string) =>
   PRIVILEGED_USERS.has((jid.split("/")[0] ?? "").toLowerCase());

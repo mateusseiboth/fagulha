@@ -1,6 +1,7 @@
 /** Conta XMPP: dados de login (sem senha, que vai para o cofre do sistema) e estado da conexão. */
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { buildConfig } from "@core/build/buildConfig";
 
 export type ConnectionStatus = "offline" | "connecting" | "online" | "reconnecting" | "error";
 
@@ -13,8 +14,8 @@ export interface SavedAccount {
 }
 
 export const DEFAULT_ACCOUNT: SavedAccount = {
-  service: "ws://192.0.2.20:7070/ws/",
-  domain: "example.com",
+  service: buildConfig.service,
+  domain: buildConfig.domain,
   username: "",
   nick: "",
   remember: true,

@@ -58,7 +58,7 @@ const WINDOW_VISIBILITY: [bool; 2] = [false, true];
 
 /// Cria a janela principal (`"create": false` no tauri.conf.json) e diz se ela nasceu visível.
 ///
-/// Numa sessão do Windows que ficou muito tempo aberta (máquina de um usuário, 2026-12-15), o WebView2 passou a
+/// Numa sessão do Windows que ficou muito tempo aberta (visto em 2026-12-15), o WebView2 passou a
 /// recusar janela-mãe escondida com "identificador da janela inválido" (0x80070578) e o app fechava;
 /// a mesma janela visível funciona, e reiniciar o Windows resolve. Programas Java da máquina tinham o
 /// mesmo erro. Cada recusa vai para o log com [JANELA].

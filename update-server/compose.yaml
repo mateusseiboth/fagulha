@@ -1,4 +1,4 @@
-# Na 192.0.2.8: /srv/fagulha-updates/{compose.yaml,.env,data}. A chave fica no .env (UPLOAD_KEY).
+# No servidor: /srv/fagulha-updates/{compose.yaml,.env,data}. A chave fica no .env (UPLOAD_KEY).
 services:
   fagulha-updates:
     image: fagulha-updates:latest

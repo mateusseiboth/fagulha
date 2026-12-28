@@ -1,7 +1,6 @@
 # Fagulha
 
-Mensageiro desktop (Windows e Linux) para o Openfire da empresa, compatível com o **Dino custom**
-(`~/dev/dino`) e com o **Spark**. Tem abas separadas de WhatsApp e Telegram, só para uso local.
+Mensageiro desktop (Windows e Linux) para o Openfire da empresa, compatível com um **Dino custom** e com o **Spark**. Tem abas separadas de WhatsApp e Telegram, só para uso local.
 
 ![logo](src/assets/logo.svg)
 
@@ -9,8 +8,8 @@ Mensageiro desktop (Windows e Linux) para o Openfire da empresa, compatível com
 
 - Login XMPP por WebSocket com **SCRAM-SHA-1** (nunca PLAIN: o servidor não tem TLS), login
   automático com a senha no cofre do sistema (Secret Service / Credential Manager).
-- Endereço do servidor configurável no login (botão "Servidor"): `ws://192.0.2.20:7070/ws/` na
-  rede da empresa, `wss://` de um túnel (Cloudflare) por fora. Só o host vira `wss://<host>/ws/`.
+- Endereço do servidor configurável no login (botão "Servidor"): `ws://<servidor>:7070/ws/` na
+  rede interna, `wss://` de um túnel (Cloudflare) por fora. Só o host vira `wss://<host>/ws/`.
   Por fora, figurinha, imagem inline e avatar funcionam (vão no WebSocket); arquivo só pelo IBB.
 - Contatos por grupo compartilhado, com presença (grupo fechado continua fechado ao reabrir o app);
   conversas; salas favoritas (formato do Spark e
@@ -20,8 +19,8 @@ Mensageiro desktop (Windows e Linux) para o Openfire da empresa, compatível com
   (MAM) só sincroniza: ao abrir traz o que chegou depois, e ao rolar para cima é consultado quando
   o banco local acabou. Mensagem que o servidor não arquivou continua na conversa. Carbons: o que
   você manda pelo Dino aparece aqui e vice-versa.
-- **Cadeado por conversa** no protocolo do Dino custom (`dinoenc:v2`), só para marcos, veronica e
-  camila: automático (cifra entre os três quando usam Dino ou Fagulha), sempre cifrar ou sem
+- **Cadeado por conversa** no protocolo do Dino custom (`dinoenc:v2`), só para quem está na
+  lista restrita do build: automático (cifra entre eles quando usam Dino ou Fagulha), sempre cifrar ou sem
   criptografia. Os demais mandam aberto, sem a opção, e leem normalmente o que chega cifrado.
 - Resposta a mensagem (XEP-0461, com o mesmo fallback do Dino), blocos de código com realce,
   links clicáveis.
@@ -148,35 +147,57 @@ bun run tauri dev        # app desktop
 bun run dev              # só a interface no navegador (sem ociosidade do sistema nem cofre)
 ```
 
-Build local (o pacote sai assinado para o updater, então a chave precisa estar no ambiente):
+### Configuração do build
+
+O que é de cada empresa fica fora do código. Copie `.env.example` para `.env.local`: servidor
+padrão, lista de quem vê o cadeado, o WhatsApp e o Telegram, e as chaves do `dinoenc`. Sem o
+arquivo, o app aponta para `localhost`, ninguém vê os recursos restritos e o `dinoenc` usa uma
+chave pública de exemplo. A chave vai dentro do instalador: quem tem o instalador pode extraí-la.
+
+```bash
+bun run tauri build --bundles rpm      # sem assinatura e sem atualização automática
+```
+
+Para publicar com atualização automática, crie `src-tauri/tauri.release.conf.json` (fora do git):
+
+```json
+{
+  "bundle": { "createUpdaterArtifacts": true },
+  "plugins": { "updater": { "endpoints": ["https://updates.example.com/latest.json"] } }
+}
+```
+
+Endereço `http://` também precisa de `"dangerousInsecureTransportProtocol": true`. Num fork, troque
+também o `plugins.updater.pubkey` do `tauri.conf.json` pela sua chave.
 
 ```bash
 export TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.tauri/fagulha.key)"
 export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$(cat ~/.tauri/fagulha.key.password)"
-bun run tauri build --bundles rpm      # Linux
-bun run tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --bundles nsis   # Windows
+bun run tauri build --config src-tauri/tauri.release.conf.json --bundles rpm      # Linux
+bun run tauri build --config src-tauri/tauri.release.conf.json --runner cargo-xwin --target x86_64-pc-windows-msvc --bundles nsis   # Windows
 ```
 
 ## Atualização automática e CI
 
-- **GitHub Actions** (`.github/workflows/build.yml`): todo push na `main` e todo PR rodam oxfmt,
+- **GitHub Actions** (`.github/workflows/build.yml`): a tag `v*` e todo PR rodam oxfmt,
   oxlint, tsc, `bun test`, `go vet`/`go test` e geram o `.rpm` e o `.exe` como artefatos do run.
 - **Lançar versão**: suba a versão no `package.json` (o `tauri.conf.json` lê de lá), faça o commit
   e `git tag vX.Y.Z && git push --tags`. O workflow confere que a tag bate com o `package.json`,
-  monta o `latest.json`, envia tudo para o servidor de atualização (o `latest.json` por último) e
-  cria a release no GitHub como arquivo.
-- **No app**: ao abrir e a cada 5 minutos o Fagulha consulta `http://192.0.2.8:44412/latest.json`. Com
+  monta o `latest.json`, envia tudo para o servidor de atualização (o `latest.json` por último).
+  O instalador da tag leva a configuração da empresa, então não vira artefato nem release no GitHub.
+- **No app**: ao abrir e a cada 5 minutos o Fagulha consulta o `latest.json` do servidor de atualização. Com
   versão nova aparece um aviso no canto com "Atualizar e reiniciar"; em Configurações fica a versão
   atual e o botão "Procurar atualização". O instalador só é aceito com a assinatura da chave do
   projeto (`plugins.updater.pubkey`).
 - **Linux (rpm)**: o rpm do Fedora 45 recusa pacote sem assinatura GPG, e o updater roda
   `rpm -U` puro. O `.rpm` sai assinado pela chave `src-tauri/rpm/fagulha-rpm.asc` (impressão digital
   `5865A86FC277544E37AB7333B318B713E7DCC7A7`), e cada máquina importa a chave **uma vez**:
-  `sudo rpm --import http://192.0.2.8:44412/fagulha-rpm.asc`. Sem isso o app pede a senha e a
+  `sudo rpm --import src-tauri/rpm/fagulha-rpm.asc`. Sem isso o app pede a senha e a
   instalação falha ("does not verify").
-- **Servidor**: `update-server/` (Bun, Docker), em `/srv/fagulha-updates` na 192.0.2.8. Detalhes no
+- **Servidor**: `update-server/` (Bun, Docker), em `/srv/fagulha-updates` no servidor. Detalhes no
   [README dele](update-server/README.md).
-- **Secrets do repositório**: `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`,
+- **Secrets do repositório**: `FAGULHA_BUILD_ENV` (conteúdo do `.env.local`), `FAGULHA_TAURI_CONFIG`
+  (conteúdo do `tauri.release.conf.json`), `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`,
   `TAURI_SIGNING_RPM_KEY` e `TAURI_SIGNING_RPM_KEY_PASSPHRASE` (GPG do rpm, em
   `~/.tauri/fagulha-rpm.key` e `.key.password`), `FAGULHA_UPDATE_UPLOAD_URL` (rota pública que chega no servidor) e `FAGULHA_UPDATE_UPLOAD_KEY`
   (o `UPLOAD_KEY` do `.env` do servidor).
@@ -185,10 +206,10 @@ bun run tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --bundle
 
 | Item     | Valor padrão              |
 | -------- | ------------------------- |
-| Endereço | `ws://192.0.2.20:7070/ws/` |
-| Domínio  | `example.com`  |
+| Endereço | `ws://localhost:7070/ws/` |
+| Domínio  | `localhost`               |
 
-Os dois podem ser trocados na tela de login, em **Servidor**.
+Outro padrão entra no build por `VITE_FAGULHA_SERVICE` e `VITE_FAGULHA_DOMAIN`. Os dois também podem ser trocados na tela de login, em **Servidor**.
 
 ## Qualidade
 
@@ -213,7 +234,7 @@ docs/            protocolo do sidecar e logo de referência
 ## WhatsApp e Telegram
 
 Os botões ficam escondidos na barra lateral: **Ctrl+B** mostra e esconde. WhatsApp e Telegram são
-só para os usuários da lista restrita (`@core/access/privilegedUsers`); para os demais não aparecem nem
+só para quem está em `VITE_FAGULHA_RESTRICTED_USERS` (`@core/access/privilegedUsers`); para os demais não aparecem nem
 conectam.
 
 Ficam num processo Go à parte (`sidecar/`), empacotado junto com o app, com dados e contatos

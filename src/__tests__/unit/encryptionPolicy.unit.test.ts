@@ -73,7 +73,7 @@ describe("resolveEncryption", () => {
 });
 
 describe("criptografia só para os usuários da lista restrita", () => {
-  test("só os três usam o cadeado; recurso e maiúscula não importam", () => {
+  test("só quem está na lista usa o cadeado; recurso e maiúscula não importam", () => {
     expect(isCryptoUser("Marcos@example.com/Fagulha")).toBe(true);
     expect(isCryptoUser("veronica@example.com")).toBe(true);
     expect(isCryptoUser("camila@example.com")).toBe(true);
@@ -93,13 +93,13 @@ describe("criptografia só para os usuários da lista restrita", () => {
     ).toBe(false);
   });
 
-  test("automático cifra só entre os três", () => {
+  test("automático cifra só entre quem está na lista", () => {
     const auto = { lock: "auto", kind: "direct", clients: ["fagulha"], me: MARCOS } as const;
     expect(resolveEncryption({ ...auto, peer: "veronica@example.com" })).toBe(true);
     expect(resolveEncryption({ ...auto, peer: "ana@example.com" })).toBe(false);
   });
 
-  test("os três ainda podem forçar o cadeado com qualquer um", () => {
+  test("quem está na lista ainda pode forçar o cadeado com qualquer um", () => {
     expect(
       resolveEncryption({
         lock: "encrypted",

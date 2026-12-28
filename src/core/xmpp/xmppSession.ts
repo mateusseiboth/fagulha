@@ -576,8 +576,8 @@ export const createXmppSession = (options: SessionOptions) => {
     queryArchive(target, before, max);
 
   /**
-   * Página anterior com algo NOVO. Um cliente que reenvia a mesma mensagem em loop (o Dino do
-   * Camila mandou o mesmo "4" milhares de vezes com o mesmo id) enche páginas inteiras de
+   * Página anterior com algo NOVO. Um cliente que reenvia a mesma mensagem em loop (um Dino já
+   * mandou o mesmo "4" milhares de vezes com o mesmo id) enche páginas inteiras de
    * repetidas: sem pular, a rolagem não acha nada novo e parece travada.
    */
   const loadOlder = async ({

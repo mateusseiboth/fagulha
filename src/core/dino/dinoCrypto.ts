@@ -4,18 +4,19 @@
  * `dinoenc:v2:` + base64(IV de 16 bytes || AES-256-CBC/PKCS7(texto UTF-8)).
  * `dinoenc:v1:` é o legado: hex do texto com XOR de uma chave fixa curta. Só se lê, nunca se envia.
  *
- * A chave é fixa e está no binário do Dino: isto NÃO protege contra quem tem o Dino em mãos, só
+ * A chave é fixa, vem do build (`buildConfig`) e é a mesma do binário do Dino: isto NÃO protege contra quem tem o Dino em mãos, só
  * esconde o conteúdo de quem observa a rede. Mudar qualquer detalhe quebra a conversa com o Dino.
  */
+import { buildConfig } from "@core/build/buildConfig";
 import { fromBase64, toBase64 } from "@core/encoding/base64";
 
 const V2_PREFIX = "dinoenc:v2:";
 const V1_PREFIX = "dinoenc:v1:";
 const BLOCK_SIZE = 16;
 
-// O Vala copia os 32 primeiros bytes de uma string de 33: o último "Y" fica de fora.
-const V2_KEY_BYTES = new TextEncoder().encode("fagulha-chave-publica-de-exemplo0").slice(0, 32);
-const V1_KEY_BYTES = new TextEncoder().encode("fagulha-exemplo-v1");
+// O Vala copia só os 32 primeiros bytes da chave.
+const V2_KEY_BYTES = new TextEncoder().encode(buildConfig.dinoV2Key).slice(0, 32);
+const V1_KEY_BYTES = new TextEncoder().encode(buildConfig.dinoV1Key);
 
 let v2KeyPromise: Promise<CryptoKey> | undefined;
 

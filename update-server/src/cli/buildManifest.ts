@@ -1,6 +1,6 @@
 /**
- * Monta o `latest.json` na pasta dos instaladores assinados (CI, depois do `tauri build`).
- * Versão vem do package.json; o endereço, do endpoint do updater no tauri.conf.json.
+ * Monta o `latest.json` pelos `.sig` da pasta (CI, depois do `tauri build`).
+ * Versão vem do package.json; o endereço, do endpoint do updater no tauri.release.conf.json.
  *
  *   bun update-server/src/cli/buildManifest.ts <pasta>
  */
@@ -9,13 +9,15 @@ import { join } from "node:path";
 import { baseUrlOf, buildUpdateManifest, platformsOf } from "@update-server/updateManifest";
 
 const dir = process.argv[2];
-if (!dir) throw new Error("Informe a pasta com os instaladores e os .sig.");
+if (!dir) throw new Error("Informe a pasta com os .sig dos instaladores.");
 
 const version: string = JSON.parse(readFileSync("package.json", "utf8")).version;
-const tauriConf = JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf8"));
+const tauriConf = JSON.parse(readFileSync("src-tauri/tauri.release.conf.json", "utf8"));
 const endpoint: string = tauriConf.plugins.updater.endpoints[0];
 
 const artifacts = readdirSync(dir)
+  .filter((fileName) => fileName.endsWith(".sig"))
+  .map((fileName) => fileName.slice(0, -".sig".length))
   .filter((fileName) => platformsOf(fileName).length > 0)
   .map((fileName) => ({
     fileName,

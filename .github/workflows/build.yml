@@ -4,12 +4,16 @@
 #
 #   tag vX.Y.Z         -> oxfmt, oxlint, tsc, testes (bun e go), build do .rpm e do .exe,
 #                         latest.json e upload para o servidor de atualização
-#   PR / manual        -> o mesmo, sem publicar
+#   PR / manual        -> o mesmo sem secrets: build público, sem assinatura, como artefato do run
+#
+# O instalador da tag leva a configuração da empresa (.env.local) dentro dele: NUNCA vira artefato
+# nem release, que num repositório público qualquer um baixa. Só os .sig passam entre os jobs.
 #
 # Secrets: TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD (assinatura do updater),
 # TAURI_SIGNING_RPM_KEY, TAURI_SIGNING_RPM_KEY_PASSPHRASE (assinatura GPG do .rpm: o rpm 6 do
 # Fedora recusa pacote sem assinatura), FAGULHA_UPDATE_UPLOAD_URL e FAGULHA_UPDATE_UPLOAD_KEY
-# (rota e chave do upload).
+# (rota e chave do upload), FAGULHA_BUILD_ENV (.env.local) e FAGULHA_TAURI_CONFIG
+# (src-tauri/tauri.release.conf.json).
 name: Build
 
 on:
@@ -59,19 +63,13 @@ jobs:
         include:
           - os: ubuntu-24.04
             bundle: deb
-            files: |
-              src-tauri/target/release/bundle/deb/*.deb
-              src-tauri/target/release/bundle/deb/*.deb.sig
+            installer: src-tauri/target/release/bundle/deb/*.deb
           - os: ubuntu-24.04
             bundle: rpm
-            files: |
-              src-tauri/target/release/bundle/rpm/*.rpm
-              src-tauri/target/release/bundle/rpm/*.rpm.sig
+            installer: src-tauri/target/release/bundle/rpm/*.rpm
           - os: windows-latest
             bundle: nsis
-            files: |
-              src-tauri/target/release/bundle/nsis/*-setup.exe
-              src-tauri/target/release/bundle/nsis/*-setup.exe.sig
+            installer: src-tauri/target/release/bundle/nsis/*-setup.exe
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -97,8 +95,22 @@ jobs:
           TAURI_SIGNING_RPM_KEY: ${{ secrets.TAURI_SIGNING_RPM_KEY }}
         run: '[ -n "$TAURI_SIGNING_RPM_KEY" ] || { echo "Configure TAURI_SIGNING_RPM_KEY"; exit 1; }'
       - run: bun install --frozen-lockfile
-      - name: Build assinado
+      - name: Build público
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         run: bun tauri build --bundles ${{ matrix.bundle }}
+      - name: Configuração da empresa
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          BUILD_ENV: ${{ secrets.FAGULHA_BUILD_ENV }}
+          TAURI_RELEASE_CONFIG: ${{ secrets.FAGULHA_TAURI_CONFIG }}
+        run: |
+          [ -n "$BUILD_ENV" ] && [ -n "$TAURI_RELEASE_CONFIG" ] || { echo "Configure FAGULHA_BUILD_ENV e FAGULHA_TAURI_CONFIG"; exit 1; }
+          printf '%s\n' "$BUILD_ENV" > .env.local
+          printf '%s\n' "$TAURI_RELEASE_CONFIG" > src-tauri/tauri.release.conf.json
+      - name: Build assinado
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: bun tauri build --config src-tauri/tauri.release.conf.json --bundles ${{ matrix.bundle }}
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
@@ -114,10 +126,21 @@ jobs:
             rpmkeys --dbpath "$db" -Kv "$pkg"
             rpmkeys --dbpath "$db" -K "$pkg" | grep -q "signatures OK" || { echo "$pkg sem assinatura válida"; exit 1; }
           done
+      # O latest.json só sobe no job publish: até lá o app não vê a versão nova.
+      - name: Instalador para o servidor de atualização
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          UPLOAD_URL: ${{ secrets.FAGULHA_UPDATE_UPLOAD_URL }}
+          UPLOAD_KEY: ${{ secrets.FAGULHA_UPDATE_UPLOAD_KEY }}
+        run: |
+          [ -n "$UPLOAD_URL" ] && [ -n "$UPLOAD_KEY" ] || { echo "Configure FAGULHA_UPDATE_UPLOAD_URL e FAGULHA_UPDATE_UPLOAD_KEY"; exit 1; }
+          upload() { curl --fail-with-body -sS -T "$1" -H "Authorization: Bearer $UPLOAD_KEY" "${UPLOAD_URL%/}/$(basename "$1")"; echo; }
+          for file in ${{ matrix.installer }}; do upload "$file"; done
       - uses: actions/upload-artifact@v5
         with:
           name: fagulha-${{ matrix.bundle }}
-          path: ${{ matrix.files }}
+          path: ${{ matrix.installer }}${{ startsWith(github.ref, 'refs/tags/v') && '.sig' || '' }}
           if-no-files-found: error
 
   publish:
@@ -125,7 +148,7 @@ jobs:
     needs: build
     runs-on: ubuntu-24.04
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@v5
       - uses: oven-sh/setup-bun@v2
@@ -137,25 +160,19 @@ jobs:
           path: release
           merge-multiple: true
       - name: latest.json
-        run: |
-          bun update-server/src/cli/buildManifest.ts release
-          # Chave pública do rpm: cada máquina Linux importa uma vez (README, "Atualização automática").
-          cp src-tauri/rpm/fagulha-rpm.asc release/
         env:
+          TAURI_RELEASE_CONFIG: ${{ secrets.FAGULHA_TAURI_CONFIG }}
           RELEASE_NOTES: ${{ github.event.head_commit.message }}
-      # Instaladores primeiro, latest.json por último: o app só vê a versão nova quando tudo já está lá.
-      - name: Upload para o servidor de atualização
+        run: |
+          printf '%s\n' "$TAURI_RELEASE_CONFIG" > src-tauri/tauri.release.conf.json
+          bun update-server/src/cli/buildManifest.ts release
+      # Os instaladores já subiram no build. A chave pública do rpm cada máquina Linux importa uma vez.
+      - name: Publicar a versão
         env:
           UPLOAD_URL: ${{ secrets.FAGULHA_UPDATE_UPLOAD_URL }}
           UPLOAD_KEY: ${{ secrets.FAGULHA_UPDATE_UPLOAD_KEY }}
         run: |
           [ -n "$UPLOAD_URL" ] && [ -n "$UPLOAD_KEY" ] || { echo "Configure FAGULHA_UPDATE_UPLOAD_URL e FAGULHA_UPDATE_UPLOAD_KEY"; exit 1; }
           upload() { curl --fail-with-body -sS -T "$1" -H "Authorization: Bearer $UPLOAD_KEY" "${UPLOAD_URL%/}/$(basename "$1")"; echo; }
-          for file in release/*; do
-            [ "$(basename "$file")" = latest.json ] || upload "$file"
-          done
+          upload src-tauri/rpm/fagulha-rpm.asc
           upload release/latest.json
-      - name: Release no GitHub (arquivo)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" release/* --title "Fagulha $GITHUB_REF_NAME" --notes "$(git log -1 --format=%B)"

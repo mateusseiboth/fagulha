@@ -1,5 +1,5 @@
 /**
- * Endereço do WebSocket do XMPP. Na rede da empresa é `ws://192.0.2.20:7070/ws/` (o Openfire não
+ * Endereço do WebSocket do XMPP. Na rede interna é `ws://<servidor>:7070/ws/` (o Openfire não
  * tem TLS estável); por fora é o `wss://` do túnel da Cloudflare, que termina o TLS e repassa
  * para a 7070. Só o nome do host vai por `wss`, que é o caso do túnel.
  */

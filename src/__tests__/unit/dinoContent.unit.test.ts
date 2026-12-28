@@ -40,9 +40,7 @@ describe("parseDinoContent", () => {
 
   test("figurinha v2 por referência no PubSub", () => {
     expect(
-      parseDinoContent(
-        "dinosticker:v2:9f86d0:3:image/webp:pubsub.example.com:figurinhas-marcos",
-      ),
+      parseDinoContent("dinosticker:v2:9f86d0:3:image/webp:pubsub.example.com:figurinhas-marcos"),
     ).toEqual({
       kind: "sticker",
       sticker: {

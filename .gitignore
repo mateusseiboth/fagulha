@@ -8,3 +8,7 @@ sidecar/bin
 *.log
 .env
 .env.*
+
+CLAUDE.local.md
+src-tauri/tauri.release.conf.json
+!.env.example

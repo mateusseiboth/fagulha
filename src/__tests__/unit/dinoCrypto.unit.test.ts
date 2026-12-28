@@ -1,6 +1,6 @@
 /**
  * Criptografia do Dino custom (`dinoenc:v2` AES-256-CBC e o legado `dinoenc:v1` XOR).
- * Os vetores foram gerados pelo `openssl enc -aes-256-cbc` com a chave do `text_crypto.vala`:
+ * Os vetores foram gerados pelo `openssl enc -aes-256-cbc` com a chave pública de exemplo:
  * se estes testes passam, o Fagulha lê o que o Dino manda e o Dino lê o que o Fagulha manda.
  */
 import { describe, expect, test } from "bun:test";
@@ -9,14 +9,14 @@ import { decryptDinoText, encryptDinoText, isDinoEncrypted } from "@core/dino/di
 const IV_FIXO = Uint8Array.from({ length: 16 }, (_, i) => i);
 
 const VETORES_OPENSSL = [
-  { plain: "oi", body: "dinoenc:v2:AAECAwQFBgcICQoLDA0OD7vnC4lIhK9jpXH3ohqEjv0=" },
+  { plain: "oi", body: "dinoenc:v2:AAECAwQFBgcICQoLDA0ODx+yiIkIfCAuE8ZU2vWMvKk=" },
   {
     plain: "Olá, Fagulha! 🔥\n```ts\nconst a = 1;\n```",
-    body: "dinoenc:v2:AAECAwQFBgcICQoLDA0OD0d+FnI0A3rZ/e3vbVX2J5Rev4wZ6o3p7YKplRuhmY6N9jwSzGOBkzDnQNeZT54wlA==",
+    body: "dinoenc:v2:AAECAwQFBgcICQoLDA0ODyg2Ql3Law59flvsw0AOMZLQcGcJS3CZbZwwt0utWRm3YoFPQ+i4Tt0pErwKbcuSsg==",
   },
   {
     plain: "dinoevt:v2:attention",
-    body: "dinoenc:v2:AAECAwQFBgcICQoLDA0OD9pBpy7BTrSpk9l4G+/MPMm49qp983gVXu8uzthnIeY+",
+    body: "dinoenc:v2:AAECAwQFBgcICQoLDA0OD5sKnwXSki6/L2irZZiYk9gETNePNyTed0IS2byXVkYc",
   },
 ];
 
